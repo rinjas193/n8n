@@ -1,0 +1,357 @@
+{
+  "name": "LinkedIn Personal Profile - Scheduled Text + Image Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "[YOUR URL GOOGLE SHEET DATABASE]",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content_Database",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "217fb0b6-46cf-422e-ad61-c1a26c8fb041",
+      "name": "Google Sheets - Get Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        192,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "[YOUR ID GOOGLE SHEET OAUTH]",
+          "name": "Google Sheets account 1107"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * =========================================================\n * FILTER SCHEDULED POSTS\n * =========================================================\n *\n * TUJUAN:\n * Memfilter postingan yang:\n * 1. Memiliki status READY\n * 2. Memiliki data wajib yang lengkap\n * 3. Memiliki tanggal dan waktu publikasi yang valid\n * 4. Jadwal publikasinya sudah tiba atau terlewati\n *\n * DATA WAJIB:\n * - post_id\n * - project_name\n * - post_caption\n * - image_file_id\n * - schedule_date\n * - schedule_time\n * - timezone\n * - status\n *\n * DEFAULT:\n * - Timezone      : Asia/Jakarta\n * - Schedule Time : 09:00\n *\n * FORMAT schedule_time YANG DIDUKUNG:\n * - 12:25\n * - \"12:25\"\n * - 12.25  (HH.MM = 12:25)\n * - 0.5    (fractional time Google Sheets = 12:00)\n *\n * OUTPUT:\n * Hanya postingan READY yang jadwalnya sudah tiba.\n * =========================================================\n */\n\n// =========================================================\n// 1. WAKTU WORKFLOW DIJALANKANKAN\n// =========================================================\n\nconst now = Date.now();\n\n\n// =========================================================\n// 2. ARRAY OUTPUT\n// =========================================================\n\nconst duePosts = [];\n\n\n// =========================================================\n// 3. AMBIL SELURUH INPUT\n// =========================================================\n\nconst items = $input.all();\n\n\n// =========================================================\n// 4. FUNCTION NORMALISASI WAKTU\n// =========================================================\n\nfunction normalizeTime(value) {\n\n  // Jika waktu kosong, gunakan default 09:00\n  if (\n    value === null ||\n    value === undefined ||\n    value === ''\n  ) {\n    return '09:00';\n  }\n\n  // Jika format sudah HH:mm\n  if (\n    typeof value === 'string' &&\n    value.includes(':')\n  ) {\n    const time = value.trim();\n\n    const match = time.match(/^(\\d{1,2}):(\\d{2})$/);\n\n    if (!match) {\n      return null;\n    }\n\n    const hours = Number(match[1]);\n    const minutes = Number(match[2]);\n\n    if (\n      hours < 0 ||\n      hours > 23 ||\n      minutes < 0 ||\n      minutes > 59\n    ) {\n      return null;\n    }\n\n    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;\n  }\n\n  // Konversi nilai numerik\n  const numericValue = Number(value);\n\n  if (!Number.isFinite(numericValue)) {\n    return null;\n  }\n\n  // -------------------------------------------------------\n  // FORMAT FRACTIONAL TIME GOOGLE SHEETS\n  // Contoh:\n  // 0.5       = 12:00\n  // 0.375     = 09:00\n  // 0.5208333 = 12:30\n  // -------------------------------------------------------\n\n  if (\n    numericValue >= 0 &&\n    numericValue < 1\n  ) {\n\n    const totalMinutes = Math.round(\n      numericValue * 24 * 60\n    );\n\n    const hours = Math.floor(\n      totalMinutes / 60\n    ) % 24;\n\n    const minutes = totalMinutes % 60;\n\n    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;\n  }\n\n  // -------------------------------------------------------\n  // FORMAT HH.MM\n  // Contoh:\n  // 9.00  = 09:00\n  // 12.25 = 12:25\n  // 15.30 = 15:30\n  // -------------------------------------------------------\n\n  const hours = Math.floor(numericValue);\n\n  const minutes = Math.round(\n    (numericValue - hours) * 100\n  );\n\n  if (\n    hours < 0 ||\n    hours > 23 ||\n    minutes < 0 ||\n    minutes > 59\n  ) {\n    return null;\n  }\n\n  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;\n}\n\n\n// =========================================================\n// 5. FUNCTION VALIDASI TANGGAL\n// =========================================================\n\nfunction normalizeDate(value) {\n\n  if (\n    value === null ||\n    value === undefined ||\n    value === ''\n  ) {\n    return null;\n  }\n\n  // Jika tanggal sudah dalam format YYYY-MM-DD\n  const dateString = String(value).trim();\n\n  const match = dateString.match(\n    /^(\\d{4})-(\\d{2})-(\\d{2})$/\n  );\n\n  if (match) {\n    return dateString;\n  }\n\n  return null;\n}\n\n\n// =========================================================\n// 6. PROSES SETIAP ITEM\n// =========================================================\n\nfor (const item of items) {\n\n  const row = item.json;\n\n\n  // -------------------------------------------------------\n  // 6.1 VALIDASI STATUS\n  // -------------------------------------------------------\n\n  const status = String(row.status || '')\n    .trim()\n    .toUpperCase();\n\n  if (status !== 'READY') {\n    continue;\n  }\n\n\n  // -------------------------------------------------------\n  // 6.2 VALIDASI DATA WAJIB\n  // -------------------------------------------------------\n\n  if (\n    !row.post_id ||\n    !row.post_caption ||\n    !row.image_file_id\n  ) {\n    continue;\n  }\n\n  // -------------------------------------------------------\n  // 6.10 POSTINGAN MEMENUHI SYARAT\n  // -------------------------------------------------------\n\n  duePosts.push({\n\n    json: {\n\n      ...row,\n\n\n    }\n\n  });\n\n}\n\n\n// =========================================================\n// 7. OUTPUT\n// =========================================================\n\nreturn duePosts;"
+      },
+      "id": "dd3a978b-d258-410a-93bc-4f5159cdc500",
+      "name": "Filter READY and Due",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        0
+      ],
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.image_file_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "c9acbb60-40c0-4d4a-8a0e-eab1c5390956",
+      "name": "Google Drive - Download Image",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        592,
+        0
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "[YOUR ID GOOGLE DRIVE OAUTH]",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "[YOUR URL GOOGLE SHEET DATABASE]",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content_Database",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "POSTED",
+            "linkedin_post_id": "={{ $json.urn }}",
+            "published_at": "={{ $now.toISO() }}",
+            "post_id": "={{ $('Filter READY and Due').item.json.post_id }}"
+          },
+          "matchingColumns": [
+            "post_id"
+          ],
+          "schema": [
+            {
+              "id": "post_id",
+              "displayName": "post_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "project_name",
+              "displayName": "project_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "post_caption",
+              "displayName": "post_caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "image_file_id",
+              "displayName": "image_file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "schedule_date",
+              "displayName": "schedule_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "schedule_time",
+              "displayName": "schedule_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "timezone",
+              "displayName": "timezone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "linkedin_post_id",
+              "displayName": "linkedin_post_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "published_at",
+              "displayName": "published_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "717609a9-d67d-4296-b92b-cdb149d2c289",
+      "name": "Google Sheets - Update POSTED",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        976,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "[YOUR ID GOOGLE SHEET OAUTH]",
+          "name": "Google Sheets account 1107"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "person": "mEXIkQwen9",
+        "text": "={{ $('Filter READY and Due').item.json.post_caption }}",
+        "shareMediaCategory": "IMAGE",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [
+        784,
+        0
+      ],
+      "id": "440976c7-f6c6-446a-89a8-cc36b527c53f",
+      "name": "Create a post",
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "id": "[YOUR ID LINKEDIN OAUTH]",
+          "name": "LinkedIn account 6"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "51a24430-d8a6-410e-ab2a-2a6788c9e51c",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google Sheets - Get Rows": {
+      "main": [
+        [
+          {
+            "node": "Filter READY and Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter READY and Due": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Download Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - Download Image": {
+      "main": [
+        [
+          {
+            "node": "Create a post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a post": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Update POSTED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Get Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Jakarta",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "f4cc6da1-cf27-4a2c-9914-33ede67bd910",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "zDWYSJkMAMJkasHO",
+  "tags": []
+}
