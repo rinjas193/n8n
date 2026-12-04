@@ -1,0 +1,5 @@
+﻿post_id,post_caption,image_file_id,schedule_date,schedule_time,status,published_at,linkedin_post_id,error_message
+LI-POST-001,"A simple automation lesson: start by mapping the process, then automate repetitive steps. #Automation #n8n",REPLACE_WITH_DRIVE_FILE_ID_001,2026-12-01,09:00,POSTED,2026-12-01T09:02:00+07:00,DEMO_LINKEDIN_POST_ID_001,
+LI-POST-002,"Good automation is not just about speed. It is about reliable controls, clear ownership, and measurable outcomes. #BusinessProcess #Automation",REPLACE_WITH_DRIVE_FILE_ID_002,2026-12-10,09:00,READY,,,
+LI-POST-003,"Before automating a finance process, document the current workflow and identify where errors or delays occur. #FinanceAutomation #n8n",REPLACE_WITH_DRIVE_FILE_ID_003,2026-12-20,10:30,DRAFT,,,
+LI-POST-004,Human review remains important when an automated process handles exceptions or uncertain results. #HumanInTheLoop #AI,REPLACE_WITH_DRIVE_FILE_ID_004,2026-11-25,09:00,FAILED,,,DEMO ONLY: example failure state; replace with real execution result.

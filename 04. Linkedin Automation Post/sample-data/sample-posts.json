@@ -1,0 +1,13 @@
+{
+  "description": "Dummy sample record for documentation/testing. Replace placeholder Drive IDs.",
+  "posts": [
+    {
+      "post_id": "LI-POST-005",
+      "post_caption": "A clear process is the foundation of useful automation. #n8n #Automation",
+      "image_file_id": "REPLACE_WITH_DRIVE_FILE_ID_005",
+      "schedule_date": "2026-12-15",
+      "schedule_time": "09:00",
+      "status": "READY"
+    }
+  ]
+}
