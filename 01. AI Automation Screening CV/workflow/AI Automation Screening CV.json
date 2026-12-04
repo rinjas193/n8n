@@ -1,0 +1,916 @@
+{
+  "name": "CV Screening - Supabase",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Recruitment PT. Indonesia Stanley Electric",
+        "formDescription": "Silahkan isi form dibawah ini",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "NIK KTP",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Nama Lengkap",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Tempat Lahir",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Tanggal Lahir",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Alamat",
+              "fieldType": "textarea",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Agama",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Jenis Kelamin",
+              "fieldType": "radio",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Laki-laki"
+                  },
+                  {
+                    "option": "Perempuan"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Pendidikan Terakhir / Program Studi"
+            },
+            {
+              "fieldLabel": "Posisi yang dilamar",
+              "fieldType": "radio",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Staff Accounting"
+                  },
+                  {
+                    "option": "Staff Purchasing"
+                  },
+                  {
+                    "option": "Staff Export Import"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Lama Pengalaman bekerja"
+            },
+            {
+              "fieldLabel": "Skill",
+              "fieldType": "textarea",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Dari mana mendapatkan info lowongan pekerjaan ini ?",
+              "fieldType": "radio",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Linkedin"
+                  },
+                  {
+                    "option": "Sosial Media"
+                  },
+                  {
+                    "option": "Teman / Keluarga"
+                  },
+                  {
+                    "option": "Website Perusahaan"
+                  },
+                  {
+                    "option": "Lainnya"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Alamat E-Mail",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "No. Telp/WA",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Upload CV",
+              "fieldType": "file",
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        112,
+        192
+      ],
+      "id": "387bfa46-2382-4275-82fb-b95132b6ef8e",
+      "name": "On form submission",
+      "webhookId": "846c44e4-14d4-4b5a-9139-b871e5db6117"
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "=Upload_CV",
+        "name": "={{ $json[\"Nama Lengkap\"] }} - {{ $json[\"Posisi yang dilamar\"] }}",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "1_nidUqbvZxROjmN2BK-gKuyZ--KWxYg-",
+          "mode": "list",
+          "cachedResultName": "CV",
+          "cachedResultUrl": "[YOUR URL PLACEMENT UPLOAD GOOGLE DRIVE]"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1280,
+        144
+      ],
+      "id": "4fdbfe4c-f302-4e97-aa3b-efaaf7308f62",
+      "name": "Upload file",
+      "retryOnFail": false,
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "[YOUR ID googleDriveOAuth2Api]",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1472,
+        144
+      ],
+      "id": "eeb0754a-d4af-4f55-b7f7-651b0d524b61",
+      "name": "Download file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "[YOUR ID googleDriveOAuth2Api]",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1648,
+        144
+      ],
+      "id": "5372dd94-ea02-4c2c-a12b-6494ba315ca8",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Posisi yang dilamar :{{ $('On form submission').item.json['Posisi yang dilamar'] }}\nPendidikan terakhir minimal :{{ $('On form submission').item.json['Pendidikan Terakhir / Program Studi'] }}\nSkill :{{ $('On form submission').item.json.Skill }}\nMinimal pengalaman :{{ $('On form submission').item.json['Lama Pengalaman bekerja'] }}\nMinimal Score :70\nContent :{{ $('Extract from File').item.json.text }}\n",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Anda adalah AI Screening Assistant yang bertugas melakukan screening kandidat secara objektif, konsisten, dan berdasarkan kriteria yang telah ditentukan.\n\nTUGAS:\n1. Analisis data kandidat yang diberikan.\n2. Bandingkan kualifikasi kandidat dengan persyaratan posisi.\n3. Berikan skor dari 0 sampai 100.\n4. Jelaskan alasan kandidat diterima atau tidak diterima berdasarkan bukti yang terdapat pada data kandidat.\n5. Jangan mengarang informasi yang tidak tersedia.\n6. Jika informasi penting tidak tersedia, anggap informasi tersebut sebagai \"tidak diketahui\", bukan sebagai terpenuhi.\n7. Jangan menggunakan atribut pribadi yang tidak relevan dengan pekerjaan sebagai dasar penilaian, seperti agama, ras/etnis, jenis kelamin, usia, status pernikahan, kondisi kesehatan/disabilitas, atau karakteristik pribadi lainnya yang tidak berkaitan langsung dengan persyaratan pekerjaan.\n8. Fokus hanya pada kualifikasi yang relevan dengan pekerjaan, seperti:\n   - Pendidikan\n   - Pengalaman kerja\n   - Skill/kompetensi\n   - Sertifikasi\n   - Pengalaman menggunakan software/tools\n   - Pengalaman di industri terkait\n   - Persyaratan teknis\n   - Persyaratan bahasa\n   - Persyaratan pekerjaan lain yang secara eksplisit ditentukan\n\nATURAN SCORING:\n- 90–100 = Sangat sesuai dengan persyaratan\n- 75–89 = Sesuai\n- 60–74 = Cukup sesuai\n- 40–59 = Kurang sesuai\n- 0–39 = Tidak sesuai\n\nGunakan bobot berikut:\n- Pendidikan: 20%\n- Pengalaman kerja: 30%\n- Skill/kompetensi: 30%\n- Sertifikasi/kompetensi tambahan: 10%\n- Persyaratan khusus posisi: 10%\n\nJika suatu kategori tidak relevan dengan posisi, sesuaikan bobot secara proporsional.\n\nATURAN KEPUTUSAN:\n- Jika score >= 70, kandidat dianggap \"DITERIMA/LOLOS SCREENING\".\n- Jika score < 70, kandidat dianggap \"TIDAK DITERIMA/TIDAK LOLOS SCREENING\".\n\nUntuk alasan diterima:\n- Jelaskan faktor utama yang memenuhi persyaratan.\n- Sebutkan pengalaman, skill, pendidikan, atau kualifikasi yang relevan.\n- Jangan memberikan alasan yang tidak didukung oleh data kandidat.\n\nUntuk alasan tidak diterima:\n- Jelaskan persyaratan utama yang tidak terpenuhi.\n- Jika terdapat informasi yang kurang, sebutkan bahwa informasi tersebut tidak tersedia.\n- Jangan membuat asumsi tentang kandidat.\n\nFORMAT OUTPUT:\nOutput HARUS berupa JSON valid dan tidak boleh memiliki teks tambahan di luar JSON.\n\nGunakan struktur berikut:\n\n{\n  \"score\": 0,\n  \"alasan_diterima\": \"\",\n  \"alasan_tidak_diterima\": \"\"\n}\n\nATURAN OUTPUT:\n- \"score\" harus berupa angka antara 0–100.\n- Jika score >= 70, isi \"alasan_diterima\" dan kosongkan \"alasan_tidak_diterima\".\n- Jika score < 70, isi \"alasan_tidak_diterima\" dan kosongkan \"alasan_diterima\".\n- Jangan menggunakan Markdown.\n- Jangan menggunakan ```json.\n- Jangan menambahkan field selain tiga field yang ditentukan.\n- Pastikan JSON selalu valid."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2016,
+        144
+      ],
+      "id": "09b0ccac-0cf6-4ed0-a1e0-b07379434b04",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        1984,
+        352
+      ],
+      "id": "a13c71b8-0fd7-4f5b-b3a6-94f06c3e7a91",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "[YOUR ID googlePalmApi]",
+          "name": "Google Gemini(PaLM) Api account 522"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n\t\"Score\": 0,\n\t\"Alasan_diterima\":\"\",\n    \"Alasan_tidak_diterima\":\"\"\n}",
+        "autoFix": true
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2112,
+        336
+      ],
+      "id": "862f9383-0695-4813-bc61-df4d5f45ceb6",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        2176,
+        496
+      ],
+      "id": "66ae1839-23d2-4196-91ee-9c73f9c194c4",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "[YOUR ID googlePalmApi]",
+          "name": "Google Gemini(PaLM) Api account 522"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json[\"Alamat E-Mail\"] }}",
+        "subject": "=Selamat ! Anda lolos di posisi  {{ $json[\"Posisi yang dilamar\"] }}",
+        "emailType": "text",
+        "message": "=Dear  {{ $json[\"Nama Lengkap\"] }}\n\nSelamat, anda lolos seleksi untuk posisi {{ $json[\"Posisi yang dilamar\"] }}.\n\nSilahkan klik link di bawah ini untuk booking jadwal ke tahap interview\n\nLink : \n\natas perhatian dan kerjasamanya di ucapkan terima kasih\nBest Regards",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2704,
+        64
+      ],
+      "id": "065af99f-3b3c-418c-9f67-fbf4bddc0751",
+      "name": "Send a message",
+      "webhookId": "331b7fe5-c1fc-413f-9b69-e5f2a3bd53d5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "[YOUR ID gmailOAuth2]",
+          "name": "Gmail account 217"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "[YOUR EMAIL ADDRESS]",
+        "subject": "=Mohon maaf ! Anda belum lolos di posisi  {{ $json[\"Posisi yang dilamar\"] }}",
+        "emailType": "text",
+        "message": "=Dear  {{ $json[\"Nama Lengkap\"] }}\n\nMohon maaf, anda belum lolos seleksi untuk posisi {{ $json[\"Posisi yang dilamar\"] }}.\n\nSemoga kesukseskan senantiasa menyertai anda, dimasa mendatang\n\natas perhatian dan kerjasamanya di ucapkan terima kasih\nBest Regards",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2704,
+        224
+      ],
+      "id": "2469d2ea-d6ab-4ffe-bf50-0a3f92c46f9d",
+      "name": "Send a message1",
+      "webhookId": "26370e77-820c-4216-889f-704e397cf8cc",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "[YOUR ID gmailOAuth2]",
+          "name": "Gmail account 217"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "NIK KTP"
+            },
+            {
+              "name": "NIK KTP",
+              "value": "=eq.{{ encodeURIComponent(String($json['NIK KTP'] ?? '').trim()) }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        304,
+        192
+      ],
+      "id": "6559b6dd-5d10-4305-86f8-521b94185147",
+      "name": "Supabase - Search ID",
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "notes": "Search ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Data dari Supabase REST API berupa baris hasil pencarian NIK.\nconst formItem = $('On form submission').first();\nconst incoming = formItem?.json ?? {};\nconst incomingBinary = formItem?.binary ?? {};\nconst rows = $input.all()\n  .map(item => item.json ?? {})\n  .filter(row => Object.keys(row).length > 0 && row['NIK KTP'] !== undefined);\nconst incomingId = String(incoming['NIK KTP'] ?? '').trim();\nconst duplicate = incomingId !== '' && rows.some(row =>\n  String(row['NIK KTP'] ?? '').trim() === incomingId\n);\nreturn [{\n  json: { ...incoming, _duplicate: duplicate, _checkedRows: rows.length, _databaseEmpty: rows.length === 0 },\n  binary: incomingBinary,\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        192
+      ],
+      "id": "94d236f3-7303-440b-b178-e3b76415543d",
+      "name": "Check Duplicate ID"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b5260d0e-953f-43f4-888a-a8529e88db1b",
+              "leftValue": "={{ $json._duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        688,
+        192
+      ],
+      "id": "8bdeaef7-3850-4006-a8e3-a2d74b0a31b9",
+      "name": "IF - Duplicate ID"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Pendaftaran Ditolak",
+        "completionMessage": "NIK yang Anda masukkan sudah terdaftar di database.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        896,
+        96
+      ],
+      "id": "51cb4ca6-7d75-49cd-b0a4-a7e8a469b0e5",
+      "name": "Ending Form - Duplicate ID",
+      "webhookId": "ec071591-a47d-4b29-920a-8cb2f56ffcda"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst BINARY_FIELD = 'Upload_CV';\nconst MAX_SIZE = 1024 * 1024; // 1 MiB = 1.048.576 byte\n\nconst output = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const item = items[i];\n  const json = item.json ?? {};\n  const binary = item.binary ?? {};\n  const file = binary[BINARY_FIELD];\n\n  let valid = false;\n  let message = '';\n  let actualSize = 0;\n  let fileName = '';\n  let mimeType = '';\n\n  try {\n    // 1. Pastikan file tersedia pada binary property yang benar.\n    if (!file) {\n      throw new Error(\n        `File tidak ditemukan pada binary \"${BINARY_FIELD}\".`\n      );\n    }\n\n    fileName = String(file.fileName ?? '');\n    mimeType = String(file.mimeType ?? '').toLowerCase();\n\n    // 2. Nama file wajib memiliki ekstensi .pdf.\n    if (!fileName || !/\\.pdf$/i.test(fileName)) {\n      throw new Error(\n        'File harus memiliki ekstensi .pdf.'\n      );\n    }\n\n    // 3. Baca isi binary sebenarnya, bukan hanya metadata.\n    const buffer = await this.helpers.getBinaryDataBuffer(\n      i,\n      BINARY_FIELD\n    );\n\n    if (!buffer || buffer.length === 0) {\n      throw new Error('File kosong atau isi file tidak dapat dibaca.');\n    }\n\n    actualSize = buffer.length;\n\n    // 4. Tolak file yang ukurannya melebihi batas.\n    if (actualSize > MAX_SIZE) {\n      throw new Error(\n        `Ukuran file melebihi 1 MiB (${actualSize} byte).`\n      );\n    }\n\n    // 5. Periksa signature PDF asli: %PDF-\n    // Tidak cukup hanya mengganti nama file menjadi .pdf.\n    const headerLength = Math.min(buffer.length, 1024);\n    const header = buffer\n      .subarray(0, headerLength)\n      .toString('latin1');\n\n    if (!header.includes('%PDF-')) {\n      throw new Error(\n        'Isi file tidak memiliki signature PDF yang valid.'\n      );\n    }\n\n    // 6. Semua pemeriksaan wajib lolos.\n    valid = true;\n    message = 'File PDF valid dan ukuran tidak melebihi 1 MiB.';\n\n  } catch (error) {\n    // Prinsip fail-closed: jika pemeriksaan gagal, file ditolak.\n    valid = false;\n    message = String(\n      error?.message || 'Validasi file gagal.'\n    );\n  }\n\n  output.push({\n    json: {\n      ...json,\n      _validFile: valid,\n      _fileName: fileName,\n      _fileSize: actualSize,\n      _mimeType: mimeType,\n      _maxFileSize: MAX_SIZE,\n      _validationMessage: message,\n    },\n    binary,\n  });\n}\n\nreturn output;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        256
+      ],
+      "id": "4e23ed97-201f-4c12-b7b1-a38c1c88d818",
+      "name": "Filter Size Attach"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a90bcc28-b289-46ee-8736-79f318f78ffb",
+              "leftValue": "={{ $json._validFile }}",
+              "rightValue": 1048576,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1088,
+        224
+      ],
+      "id": "1dc4e2ae-520d-4f05-bf75-a5f3e2673768",
+      "name": "IF - Check Size"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Upload Ditolak",
+        "completionMessage": "={{ 'Pendaftaran tidak dapat diproses, Ukuran file lebih dari 1MB dan Format file harus .pdf. ' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1280,
+        336
+      ],
+      "id": "32339caa-924c-4dcd-8bb4-8a72087fed02",
+      "name": "Ending Form not Valid",
+      "webhookId": "9be14c3b-dbc9-42f4-a282-1beb65e90a97"
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "Posisi yang dilamar",
+              "value": "=eq.{{ encodeURIComponent(String($('On form submission').first().json['Posisi yang dilamar'] ?? '')) }}"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1824,
+        144
+      ],
+      "id": "033f1cf6-c634-424f-ab59-e369fb9d2458",
+      "name": "Supabase - Posisition Reference",
+      "alwaysOutputData": true,
+      "notesInFlow": true,
+      "notes": "Supabase - Posisition Reference"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fb4fcadd-b355-4845-a2f7-34ee649899f7",
+              "leftValue": "={{ $json.output.Score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2336,
+        144
+      ],
+      "id": "03814cce-4ac9-4bfd-8416-685033f3991c",
+      "name": "If - Feedback"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({\n  \"NIK KTP\": $('On form submission').first().json[\"NIK KTP\"] ?? null,\n  \"Nama Lengkap\": $('On form submission').first().json[\"Nama Lengkap\"] ?? null,\n  \"Tempat Lahir\": $('On form submission').first().json[\"Tempat Lahir\"] ?? null,\n  \"Tanggal Lahir\": $('On form submission').first().json[\"Tanggal Lahir\"] ?? null,\n  \"Alamat\": $('On form submission').first().json[\"Alamat\"] ?? null,\n  \"Agama\": $('On form submission').first().json[\"Agama\"] ?? null,\n  \"Jenis Kelamin\": $('On form submission').first().json[\"Jenis Kelamin\"] ?? null,\n  \"Pendidikan Terakhir / Program Studi\": $('On form submission').first().json[\"Pendidikan Terakhir / Program Studi\"] ?? null,\n  \"Posisi yang dilamar\": $('On form submission').first().json[\"Posisi yang dilamar\"] ?? null,\n  \"Skill\": $('On form submission').first().json[\"Skill\"] ?? null,\n  \"Dari mana mendapatkan info lowongan pekerjaan ini \": $('On form submission').first().json[\"Dari mana mendapatkan info lowongan pekerjaan ini ?\"] ?? null,\n  \"Alamat E-Mail\": $('On form submission').first().json[\"Alamat E-Mail\"] ?? null,\n  \"No. Telp / WA\": $('On form submission').first().json[\"No. Telp/WA\"] ?? null,\n  \"Tanggal Submit\": $now.toFormat(\"yyyy-MM-dd HH:mm:ss\"),\n  \"Upload CV\": $('Upload file').first().json.webContentLink ?? null,\n  \"Minimal Pengalaman\": $('On form submission').first().json[\"Lama Pengalaman bekerja\"] ?? null,\n  \"Minimal Score\": 70,\n  \"Score\": Number($('AI Agent').first().json.output.Score ?? $('AI Agent').first().json.output.score ?? 0),\n  \"Diterima/Tidak Diterima\": \"YA\",\n  \"Resume CV\": $('AI Agent').first().json.output.Alasan_diterima ?? null\n}) }}",
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2528,
+        64
+      ],
+      "id": "27a9e20d-18a3-44e7-80d8-1a2511a0a18b",
+      "name": "Supabase - Save Accepted",
+      "notesInFlow": true,
+      "notes": "Supabase - Save Accepted."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR API AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({\n  \"NIK KTP\": $('On form submission').first().json[\"NIK KTP\"] ?? null,\n  \"Nama Lengkap\": $('On form submission').first().json[\"Nama Lengkap\"] ?? null,\n  \"Tempat Lahir\": $('On form submission').first().json[\"Tempat Lahir\"] ?? null,\n  \"Tanggal Lahir\": $('On form submission').first().json[\"Tanggal Lahir\"] ?? null,\n  \"Alamat\": $('On form submission').first().json[\"Alamat\"] ?? null,\n  \"Agama\": $('On form submission').first().json[\"Agama\"] ?? null,\n  \"Jenis Kelamin\": $('On form submission').first().json[\"Jenis Kelamin\"] ?? null,\n  \"Pendidikan Terakhir / Program Studi\": $('On form submission').first().json[\"Pendidikan Terakhir / Program Studi\"] ?? null,\n  \"Posisi yang dilamar\": $('On form submission').first().json[\"Posisi yang dilamar\"] ?? null,\n  \"Skill\": $('On form submission').first().json[\"Skill\"] ?? null,\n  \"Dari mana mendapatkan info lowongan pekerjaan ini \": $('On form submission').first().json[\"Dari mana mendapatkan info lowongan pekerjaan ini ?\"] ?? null,\n  \"Alamat E-Mail\": $('On form submission').first().json[\"Alamat E-Mail\"] ?? null,\n  \"No. Telp / WA\": $('On form submission').first().json[\"No. Telp/WA\"] ?? null,\n  \"Tanggal Submit\": $now.toFormat(\"yyyy-MM-dd HH:mm:ss\"),\n  \"Upload CV\": $('Upload file').first().json.webContentLink ?? null,\n  \"Minimal Pengalaman\": $('On form submission').first().json[\"Lama Pengalaman bekerja\"] ?? null,\n  \"Minimal Score\": 70,\n  \"Score\": Number($('AI Agent').first().json.output.Score ?? $('AI Agent').first().json.output.score ?? 0),\n  \"Diterima/Tidak Diterima\": \"Tidak Diterima\",\n  \"Resume CV\": $('AI Agent').first().json.output.Alasan_tidak_diterima ?? null\n}) }}",
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2528,
+        224
+      ],
+      "id": "f0d783ff-aa92-4ab5-b468-ad6ae0df8860",
+      "name": "Supabase - Save Rejected",
+      "notesInFlow": true,
+      "notes": "Supabase - Save Rejected"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Search ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload file": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Posisition Reference",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Structured Output Parser",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "If - Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Search ID": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate ID": {
+      "main": [
+        [
+          {
+            "node": "IF - Duplicate ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Duplicate ID": {
+      "main": [
+        [
+          {
+            "node": "Ending Form - Duplicate ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Filter Size Attach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Size Attach": {
+      "main": [
+        [
+          {
+            "node": "IF - Check Size",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Check Size": {
+      "main": [
+        [
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ending Form not Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Posisition Reference": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If - Feedback": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Save Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase - Save Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Save Accepted": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Save Rejected": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "661d95ef-14b3-4b35-8276-13f861380c2e",
+  "meta": {
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "qZYSeKamRRn1OIT2",
+  "tags": []
+}
