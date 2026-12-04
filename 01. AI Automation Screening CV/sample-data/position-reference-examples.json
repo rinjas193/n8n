@@ -1,0 +1,29 @@
+{
+  "note": "Illustrative reference examples for explaining the role lookup. The actual Supabase position-reference table schema was not included in the workflow export; adapt these example criteria to the real records.",
+  "examples": [
+    {
+      "Posisi yang dilamar": "Staff Accounting",
+      "example_criteria": [
+        "Accounting education or equivalent relevant experience",
+        "Journal entries and account reconciliation",
+        "Excel or accounting software"
+      ]
+    },
+    {
+      "Posisi yang dilamar": "Staff Purchasing",
+      "example_criteria": [
+        "Purchasing or business-related knowledge",
+        "Vendor communication",
+        "Purchase order and procurement administration"
+      ]
+    },
+    {
+      "Posisi yang dilamar": "Staff Export Import",
+      "example_criteria": [
+        "Export/import documentation",
+        "Shipping or customs process knowledge",
+        "International trade administration"
+      ]
+    }
+  ]
+}
