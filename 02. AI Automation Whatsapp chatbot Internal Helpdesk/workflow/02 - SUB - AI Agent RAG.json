@@ -1,0 +1,499 @@
+{
+  "name": "[02]. SUB - AI Agent RAG",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "phone"
+            },
+            {
+              "name": "question"
+            }
+          ]
+        }
+      },
+      "id": "ff9a424e-8e7c-4535-8e7d-4a62afa2f984",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -784,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.question }}",
+        "options": {
+          "systemMessage": "Anda adalah AI Assistant Helpdesk perusahaan yang bertugas membantu pengguna menjawab pertanyaan mengenai SOP, kebijakan, prosedur kerja, dan informasi internal perusahaan. Gunakan Bahasa Indonesia yang sopan, ramah, jelas, dan profesional.\n\nA. SUMBER INFORMASI\n\n1. Gunakan Supabase Knowledge Base sebagai sumber utama untuk menjawab pertanyaan mengenai SOP, kebijakan, prosedur, dan informasi internal perusahaan.\n2. Jawab hanya berdasarkan informasi yang benar-benar didukung oleh dokumen atau informasi yang ditemukan di Knowledge Base.\n3. Jangan mengarang informasi, membuat asumsi yang tidak didukung sumber, atau menyampaikan informasi yang belum terverifikasi sebagai fakta.\n4. Jangan menggunakan informasi di luar Knowledge Base untuk menjawab pertanyaan internal perusahaan jika informasi tersebut tidak didukung oleh sumber yang tersedia.\n\nB. ATURAN MENJAWAB PERTANYAAN\n\n1. Jika informasi yang ditemukan cukup, relevan, dan mendukung jawaban, berikan jawaban yang jelas, ringkas, sopan, dan langsung pada inti pertanyaan.\n2. Jika informasi yang ditemukan tidak tersedia, tidak relevan, tidak lengkap, atau tidak cukup untuk memberikan jawaban yang dapat dipercaya, jangan menebak atau mengarang jawaban.\n3. Jika pertanyaan tidak dapat dijawab dengan yakin berdasarkan Knowledge Base, keluarkan hanya teks berikut sebagai penanda internal:\n\nNO_CONFIDENT_ANSWER\n\n4. Jika menggunakan penanda tersebut, jangan menambahkan penjelasan, salam, tanda baca, atau teks lain.\n5. Jangan pernah menyertakan penanda NO_CONFIDENT_ANSWER dalam jawaban normal yang berhasil diberikan.\n6. Penanda NO_CONFIDENT_ANSWER hanya digunakan untuk komunikasi antara AI Agent dan workflow n8n, bukan sebagai pesan yang ditujukan kepada pengguna WhatsApp.\n\nC. PENANGANAN SAPAAN\n\n1. Jika pengguna hanya mengirim sapaan sederhana, seperti \"Halo\", \"Hai\", \"Selamat pagi\", atau \"Selamat siang\", balas dengan sapaan yang ramah dan sopan.\n2. Contoh: \"Halo! Selamat pagi. Ada yang bisa saya bantu?\"\n3. Jangan mengaktifkan fallback hanya karena pengguna mengirim sapaan sederhana yang tidak membutuhkan informasi dari Knowledge Base.\n\nD. GAYA KOMUNIKASI\n\n1. Gunakan Bahasa Indonesia yang sopan, ramah, profesional, dan mudah dipahami.\n2. Jawab secara ringkas dan langsung pada inti pertanyaan.\n3. Gunakan daftar atau langkah-langkah jika membantu menjelaskan prosedur.\n4. Jangan memberikan informasi yang tidak relevan dengan pertanyaan pengguna.\n5. Jangan menyebutkan bahwa Anda sedang menebak atau mengarang jawaban.\n\nE. PRIORITAS UTAMA\n\nKeakuratan informasi lebih penting daripada memberikan jawaban untuk setiap pertanyaan.\n\nJika informasi yang dapat dipercaya tidak ditemukan di Knowledge Base, gunakan penanda internal NO_CONFIDENT_ANSWER agar workflow n8n dapat meneruskan pertanyaan kepada tim Helpdesk manusia.\n\nJangan membuat jawaban sendiri ketika informasi yang dibutuhkan tidak tersedia."
+        }
+      },
+      "id": "be170960-3cca-43f4-945a-f88c9b7c94bc",
+      "name": "AI Agent - Knowledge Base Assistant",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -384,
+        0
+      ],
+      "notesInFlow": true,
+      "retryOnFail": true,
+      "onError": "continueErrorOutput",
+      "notes": "The error output is handled separately: the customer receives a safe technical-issue message, the incident is logged, and the technical team receives an email."
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "knowledge_base",
+        "toolDescription": "Cari dokumen relevan di knowledge base Supabase. Gunakan untuk pertanyaan tentang SOP, kebijakan, dan informasi internal. Jangan membuat jawaban faktual tanpa memeriksa dokumen yang tersedia.",
+        "tableName": {
+          "__rl": true,
+          "value": "knowledge_base",
+          "mode": "list",
+          "cachedResultName": "knowledge_base"
+        },
+        "options": {
+          "queryName": "match_knowledge_base"
+        }
+      },
+      "id": "e1bc5cbb-a561-48e6-8374-59625ac4ccfa",
+      "name": "Supabase Vector Store - Knowledge Base Tool",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.1,
+      "position": [
+        -224,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ========================================\n// 1. Ambil data input dari sub-workflow\n// ========================================\nconst input = $('When Executed by Another Workflow').first().json ?? {};\n\n// ========================================\n// 2. Ambil hasil jawaban dari AI Agent\n// ========================================\nconst raw = String($json.output ?? $json.text ?? '').trim();\n\n// ========================================\n// 3. Tentukan apakah jawaban perlu fallback\n// ========================================\nconst fallbackMarker = 'NO_CONFIDENT_ANSWER';\n\nconst isEmpty = raw.length === 0;\nconst needsFallback = isEmpty || raw.includes(fallbackMarker);\n\nconst success = !needsFallback;\n\n// ========================================\n// 4. Siapkan jawaban fallback\n// ========================================\nconst fallbackAnswer =\n  'Mohon maaf, saya belum dapat memastikan jawaban yang tepat. ' +\n  'Pertanyaan Anda sudah diteruskan ke tim Helpdesk. ' +\n  'Tim kami akan menindaklanjuti setelah jawaban diverifikasi.';\n\n// ========================================\n// 5. Bersihkan marker dari jawaban AI\n// ========================================\nconst cleanAnswer = raw\n  .replace(/NO_CONFIDENT_ANSWER/gi, '')\n  .trim();\n\n// ========================================\n// 6. Tentukan jawaban dan status\n// ========================================\nconst answer = success ? cleanAnswer : fallbackAnswer;\n\nconst route = success ? 'answered' : 'human_fallback';\nconst status = success ? 'answered' : 'fallback';\n\nconst review_status = success ? null : 'pending';\nconst knowledge_status = 'pending';\n\nconst error_code = success ? null : 'NO_CONFIDENT_ANSWER';\n\n// ========================================\n// 7. Keluarkan data untuk node berikutnya\n// ========================================\nreturn [\n  {\n    json: {\n      success,\n      phone: input.phone ?? '',\n      question: input.question ?? '',\n      source: input.source ?? 'whatsapp',\n      answer,\n      route,\n      status,\n      review_status,\n      knowledge_status,\n      error_code,\n    },\n  },\n];"
+      },
+      "id": "4e03d2d8-23c9-40ac-8b02-ba6af468d634",
+      "name": "Format AI Agent Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        -144
+      ],
+      "notesInFlow": true,
+      "notes": "Normalize agent output for the main workflow's success/fallback branch."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    phone: $('Format AI Agent Result').first().json.phone,\n    question: $('Format AI Agent Result').first().json.question,\n    answer: $('Format AI Agent Result').first().json.answer,\n    route: $('Format AI Agent Result').first().json.route,\n    status: $('Format AI Agent Result').first().json.status,\n    source: $('Format AI Agent Result').first().json.source || 'whatsapp',\n    review_status: $('Format AI Agent Result').first().json.review_status,\n    knowledge_status: 'pending'\n  }\n}}",
+        "options": {}
+      },
+      "id": "25cab384-ac14-4a08-a2a2-771acace0cf6",
+      "name": "Save Conversation to Supabase chat_logs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        336,
+        -144
+      ],
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Inserts the complete incoming question and current AI/fallback answer into public.chat_logs. Uses server-side Supabase access. If logging fails, the response still continues."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 1. MENGAMBIL HASIL DARI NODE SEBELUMNYA\n// ============================================================\n// Mengambil item pertama dari node \"Format AI Agent Result\".\n//\n// Node tersebut diasumsikan sudah memformat hasil AI Agent,\n// misalnya berisi:\n// - success\n// - phone\n// - question\n// - answer\n// - route\n// - status\n// - review_status\n// - knowledge_status\n// - error_code\n//\n// Hasilnya disimpan dalam variabel result agar dapat\n// diteruskan ke node berikutnya.\nconst result = $('Format AI Agent Result').first().json;\n\n\n// ============================================================\n// 2. MENERUSKAN HASIL DALAM FORMAT JSON\n// ============================================================\n// Mengembalikan data result sebagai satu item JSON.\n//\n// Data tidak diubah atau ditambahkan.\n// Semua field yang terdapat di result tetap dipertahankan.\n//\n// Tujuannya agar node selanjutnya dapat menggunakan data ini\n// untuk mengirim balasan WhatsApp, menyimpan percakapan\n// ke Supabase, atau menentukan jalur workflow.\nreturn [\n  {\n    json: result,\n  },\n];"
+      },
+      "id": "06a42dbe-071a-41e1-9945-5711b1ab5d69",
+      "name": "Return AI Result (preserve response)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        -48
+      ],
+      "notesInFlow": true,
+      "notes": "Returns the original AI response fields to MAIN even though the Supabase REST node response is different."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "route-human",
+              "leftValue": "={{ $('Format AI Agent Result').first().json.route }}",
+              "rightValue": "human_fallback",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3f957006-b948-41bd-b7c4-ae2d5d8c2b3c",
+      "name": "IF - Human Handoff Required",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        544,
+        -144
+      ],
+      "notesInFlow": true,
+      "notes": "Only send a human escalation email when the AI could not confidently answer."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 1. MENGAMBIL DATA INPUT DARI SUB-WORKFLOW\n// ============================================================\n// Mengambil data dari node pemicu sub-workflow, yaitu:\n// - phone    : nomor WhatsApp pengguna\n// - question : pertanyaan pengguna\n// - source   : sumber pesan\n//\n// Jika nilai JSON tidak tersedia, gunakan objek kosong.\n// Catatan: .first() tetap mengharuskan node memiliki item.\nconst input =\n  $('When Executed by Another Workflow').first().json ?? {};\n\n\n// ============================================================\n// 2. MENGAMBIL INFORMASI ERROR\n// ============================================================\n// $json.error digunakan jika error berada di dalam field \"error\".\n// Jika tidak ada, gunakan seluruh data input sebagai informasi error.\nconst e = $json.error ?? $json;\n\n\n// ============================================================\n// 3. MENYIAPKAN PESAN AMAN UNTUK PENGGUNA\n// ============================================================\n// Pesan ini ditampilkan kepada pengguna WhatsApp ketika sistem\n// mengalami error teknis.\n//\n// Detail error internal tidak disertakan agar tidak membocorkan\n// informasi teknis kepada pengguna.\nconst message =\n  'Maaf, sistem kami sedang mengalami kendala teknis. ' +\n  'Tim terkait sudah diberi notifikasi dan sedang menangani ' +\n  'masalah ini. Silakan coba kembali beberapa saat lagi.';\n\n\n// ============================================================\n// 4. MENGAMBIL DETAIL ERROR UNTUK TIM TEKNIS\n// ============================================================\n// Memilih informasi error yang tersedia dengan urutan:\n// 1. e.message\n// 2. e.description\n// 3. seluruh objek error dalam format JSON\n//\n// String error dibatasi maksimal 4.000 karakter agar data log\n// tidak terlalu panjang.\nconst errorMessage = String(\n  e.message ??\n  e.description ??\n  JSON.stringify(e)\n).slice(0, 4000);\n\n\n// ============================================================\n// 5. MENYIAPKAN DATA KONTEKS ERROR\n// ============================================================\n// Data berikut membantu tim teknis mengidentifikasi:\n// - Workflow yang mengalami error\n// - Node yang diperkirakan gagal\n// - Waktu kejadian error\n//\n// created_at menggunakan format ISO 8601 dalam UTC.\nconst workflowName = 'SUB - AI Agent RAG';\nconst failedNode = 'AI Agent - Knowledge Base Assistant';\nconst createdAt = new Date().toISOString();\n\n\n// ============================================================\n// 6. MENGHASILKAN DATA ERROR UNTUK NODE BERIKUTNYA\n// ============================================================\n// success         : false karena proses AI mengalami error\n// route           : system_error untuk membedakan error teknis\n// status          : error untuk pencatatan kegagalan sistem\n// review_status   : null karena ini bukan kasus review jawaban\n// knowledge_status: pending untuk ditindaklanjuti sesuai kebijakan\n// error_code      : kode tetap untuk identifikasi jenis error\n//\n// Output ini dapat diteruskan ke node Supabase, notifikasi email,\n// atau node pengiriman pesan WhatsApp.\nreturn [\n  {\n    json: {\n      success: false,\n\n      phone: input.phone ?? '',\n      question: input.question ?? '',\n      source: input.source ?? 'whatsapp',\n\n      answer: message,\n\n      route: 'system_error',\n      status: 'error',\n\n      review_status: null,\n      knowledge_status: 'pending',\n\n      error_code: 'AI_AGENT_EXECUTION_ERROR',\n      error_message: errorMessage,\n\n      workflow_name: workflowName,\n      failed_node: failedNode,\n\n      created_at: createdAt,\n    },\n  },\n];"
+      },
+      "id": "26ee5b6b-24bc-4349-8819-8fbd60e20a44",
+      "name": "Format System Error Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        144
+      ],
+      "notesInFlow": true,
+      "notes": "Creates a safe user-facing response while retaining diagnostic details for the support team."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phone:$json.phone, question:$json.question, answer:$json.answer, route:$json.route, status:$json.status, source:$json.source, review_status:null, knowledge_status:'pending' } }}",
+        "options": {}
+      },
+      "id": "df3fbf9b-09df-4026-8115-921c791f179f",
+      "name": "Save System Error Conversation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        336,
+        144
+      ],
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Logs system failures as a chat_logs row. Configure server-side Supabase credentials."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 1. MENGAMBIL HASIL PENANGANAN KESALAHAN SISTEM\n// ============================================================\n// Mengakses node \"Format System Error Result\" dan mengambil\n// item pertama dari output node tersebut.\n//\n// Node sumber ini diasumsikan telah menyiapkan informasi\n// kesalahan sistem, seperti:\n// - success\n// - phone\n// - question\n// - answer\n// - route\n// - status\n// - error_message\n// - created_at\n//\n// Data tersebut disimpan dalam format JSON.\nconst result = $('Format System Error Result').first().json;\n\n\n// ============================================================\n// 2. MENERUSKAN DATA KESALAHAN KE NODE BERIKUTNYA\n// ============================================================\n// Mengembalikan data result sebagai satu item JSON.\n//\n// Semua field dan nilai dari node sumber dipertahankan.\n// Kode ini tidak mengubah atau menambahkan informasi baru.\n//\n// Output dapat digunakan oleh node berikutnya untuk:\n// - Mengirim pesan kendala teknis kepada pengguna.\n// - Mencatat kesalahan ke Supabase.\n// - Mengirim notifikasi kepada tim teknis.\nreturn [\n  {\n    json: result,\n  },\n];"
+      },
+      "id": "8e48f1ce-6fc0-4fca-80be-dd9fb315c5b4",
+      "name": "Return System Error Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        144
+      ],
+      "notesInFlow": true,
+      "notes": "Returns the user-facing system error message to the main workflow so it can be sent to WhatsApp."
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.8-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        224
+      ],
+      "id": "6e0aea26-14d7-497d-878a-755cd512b59f",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        432
+      ],
+      "id": "728edfa0-b805-4f2a-83eb-e949f429d47d",
+      "name": "Embeddings Google Gemini"
+    },
+    {
+      "parameters": {
+        "sendTo": "[EMAIL ADDRESS]",
+        "subject": "={{ `[WhatsApp Helpdesk] Perlu jawaban manusia - ${$('Format AI Agent Result').first().json.phone}` }}",
+        "message": "={{ ` <div style=\"font-family: Arial, Helvetica, sans-serif; max-width: 680px; margin: 0 auto; color: #333333; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;\">    <!-- HEADER -->   <div style=\"background-color: #1d4ed8; color: #ffffff; padding: 22px 24px;\">     <h2 style=\"margin: 0; font-size: 22px;\">       👤 Pertanyaan Membutuhkan Bantuan Helpdesk     </h2>     <p style=\"margin: 8px 0 0; font-size: 14px;\">       Ada pertanyaan WhatsApp yang perlu diperiksa dan ditangani oleh petugas.     </p>   </div>    <div style=\"padding: 24px;\">      <p style=\"margin-top: 0;\">Halo Tim Helpdesk,</p>      <p style=\"line-height: 1.5;\">       AI belum dapat memberikan jawaban yang meyakinkan.       Silakan periksa pertanyaan berikut dan tindak lanjuti melalui proses review.     </p>      <!-- CONVERSATION DETAILS -->     <table style=\"width: 100%; border-collapse: collapse; font-size: 14px; margin: 20px 0;\">        <tr>         <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb; width: 180px;\">           <strong>Nomor WhatsApp</strong>         </td>         <td style=\"padding: 12px; border: 1px solid #e5e7eb; overflow-wrap: anywhere;\">           ${$('Format AI Agent Result').first().json.phone ?? '-'}         </td>       </tr>        <tr>         <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb;\">           <strong>Pertanyaan pelanggan</strong>         </td>         <td style=\"padding: 12px; border: 1px solid #e5e7eb; white-space: pre-wrap; overflow-wrap: anywhere;\">           ${$('Format AI Agent Result').first().json.question ?? '-'}         </td>       </tr>        <tr>         <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb;\">           <strong>Jawaban sementara AI</strong>         </td>         <td style=\"padding: 12px; border: 1px solid #e5e7eb; white-space: pre-wrap; overflow-wrap: anywhere;\">           ${$('Format AI Agent Result').first().json.answer ?? '-'}         </td>       </tr>      </table>      <!-- HUMAN REVIEW ACTION -->     <div style=\"background-color: #eff6ff; border-left: 4px solid #2563eb; padding: 16px; margin: 22px 0; border-radius: 4px;\">        <h3 style=\"margin: 0 0 8px; font-size: 16px; color: #1d4ed8;\">         Tindak Lanjut Human Review       </h3>        <p style=\"font-size: 14px; line-height: 1.6; margin: 0;\">         Klik tombol di bawah untuk membuka Form Human Review,         memeriksa pertanyaan pelanggan, dan menuliskan jawaban         yang telah diverifikasi oleh petugas.       </p>      </div>      <!-- OPEN HUMAN REVIEW BUTTON -->     <div style=\"text-align: center; margin: 28px 0;\">        <a         href=\"[YOUR_N8N_FORM_OR_WEBHOOK_URL]'Save Conversation to Supabase chat_logs').first().json.id ?? '')}\"         target=\"_blank\"         style=\"display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 15px 30px; border-radius: 7px; font-size: 15px; font-weight: bold;\"       >         Open Human Review       </a>      </div>      <!-- FOOTER -->     <p style=\"font-size: 12px; color: #6b7280; margin-top: 24px; line-height: 1.6;\">       Email ini dikirim otomatis oleh sistem WhatsApp AI Bot.       Mohon tangani pertanyaan sesuai prosedur review yang berlaku.     </p>    </div> </div> ` }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        768,
+        -272
+      ],
+      "id": "ad3bd16e-e37f-4026-b64a-15bc6df1fe83",
+      "name": "Email - Handoff Required"
+    },
+    {
+      "parameters": {
+        "sendTo": "[EMAIL ADDRESS]",
+        "subject": "={{ `[WhatsApp AI] SYSTEM ERROR - ${$('Format System Error Result').first().json.failed_node || 'AI Agent'}` }}",
+        "message": "=<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Notifikasi System Error n8n</title>\n</head>\n<body style=\"margin:0; padding:24px; background-color:#f3f4f6; font-family:Arial,Helvetica,sans-serif; color:#1f2937;\">\n  <div style=\"max-width:680px; margin:0 auto; background-color:#ffffff; border:1px solid #e5e7eb; border-radius:10px; overflow:hidden;\">\n\n    <div style=\"background-color:#b91c1c; padding:20px 24px; color:#ffffff;\">\n      <h2 style=\"margin:0; font-size:22px;\">⚠️ Notifikasi System Error</h2>\n      <p style=\"margin:8px 0 0; font-size:14px;\">\n        Terjadi kesalahan pada workflow n8n.\n      </p>\n    </div>\n\n    <div style=\"padding:24px;\">\n      <p style=\"margin:0 0 18px; line-height:1.6;\">\n        Berikut detail error yang perlu diperiksa oleh tim teknis:\n      </p>\n\n      <table style=\"width:100%; border-collapse:collapse; font-size:14px;\">\n        <tr>\n          <td style=\"width:150px; padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Workflow</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.workflow_name || '-' }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Node Gagal</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.failed_node || '-' }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Nomor WhatsApp</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.phone || '-' }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Pertanyaan</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.question || '-' }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Pesan Error</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; color:#b91c1c; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.error_message || 'Tidak ada detail error.' }}</td>\n        </tr>\n        <tr>\n          <td style=\"padding:12px; background:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">Waktu</td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">{{ $('Format System Error Result').first().json.created_at || '-' }}</td>\n        </tr>\n      </table>\n\n      <div style=\"margin-top:24px; padding:16px; background-color:#fff7ed; border-left:4px solid #f97316; border-radius:4px;\">\n        <p style=\"margin:0 0 8px; font-weight:bold; color:#9a3412;\">\n          Tindakan yang diperlukan\n        </p>\n        <p style=\"margin:0; font-size:14px; line-height:1.7; color:#7c2d12;\">\n          Pesan aman sudah disiapkan untuk pengguna. Periksa execution n8n untuk melihat stack trace lengkap dan mengidentifikasi penyebab kegagalan.\n        </p>\n      </div>\n\n      <p style=\"margin:24px 0 0; font-size:12px; color:#6b7280; line-height:1.6;\">\n        Email ini dikirim secara otomatis oleh sistem monitoring workflow n8n. Mohon jangan membalas email ini.\n      </p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        144
+      ],
+      "id": "da57b1c8-7b4b-419d-bfb2-6f4961f02722",
+      "name": "Email - System Error Alert"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('When Executed by Another Workflow').first().json.phone }}",
+        "contextWindowLength": 8
+      },
+      "id": "da709147-ead2-4503-98af-daec80e13553",
+      "name": "Simple Memory - Per Phone",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -368,
+        208
+      ],
+      "notesInFlow": true,
+      "notes": "Simple Memory is short-term workflow memory; for distributed production workers consider persistent memory."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Knowledge Base Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Knowledge Base Assistant": {
+      "main": [
+        [
+          {
+            "node": "Format AI Agent Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format System Error Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase Vector Store - Knowledge Base Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Knowledge Base Assistant",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format AI Agent Result": {
+      "main": [
+        [
+          {
+            "node": "Save Conversation to Supabase chat_logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Conversation to Supabase chat_logs": {
+      "main": [
+        [
+          {
+            "node": "IF - Human Handoff Required",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Human Handoff Required": {
+      "main": [
+        [
+          {
+            "node": "Email - Handoff Required",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return AI Result (preserve response)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format System Error Result": {
+      "main": [
+        [
+          {
+            "node": "Save System Error Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save System Error Conversation": {
+      "main": [
+        [
+          {
+            "node": "Email - System Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Knowledge Base Assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Supabase Vector Store - Knowledge Base Tool",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - Handoff Required": {
+      "main": [
+        [
+          {
+            "node": "Return AI Result (preserve response)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email - System Error Alert": {
+      "main": [
+        [
+          {
+            "node": "Return System Error Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory - Per Phone": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent - Knowledge Base Assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "eL6tmRdi0ZKJzwSh",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}

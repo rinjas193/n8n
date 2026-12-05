@@ -1,0 +1,523 @@
+{
+  "name": "[06]. SUB - Human Review - Email to Form to WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "open-human-review",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d1be3649-6535-4df0-979e-50422a698284",
+      "name": "Webhook - Open Human Review",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const q = $json.query || {};\nconst id = Number(q.id);\nif (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid conversation ID.');\nreturn [{json:{\n  id,\n  question: String(q.question || ''),\n  ai_answer: String(q.ai_answer || '')\n}}];"
+      },
+      "id": "c1f8bc74-1e64-408f-afa7-c380d58cab65",
+      "name": "Validate Review Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ '[YOUR URL DATABASE]' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{$json.id}}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { review_status: 'under_review' } }}",
+        "options": {}
+      },
+      "id": "d2bd771f-4e46-4b85-8150-da71f37c79a4",
+      "name": "Supabase - Set Under Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        464,
+        0
+      ],
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 302,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Location",
+                "value": "={{ \n  '[YOUR URL N8N]'\n  + '?conversation_id=' + encodeURIComponent($json.id)\n  + '&customer_question=' + encodeURIComponent($json.question ?? '')\n  + '&ai_temporary_answer=' + encodeURIComponent($json.answer ?? '')\n}}"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "id": "c86cf608-bb32-4bf5-989c-7085144c7e20",
+      "name": "Redirect - Open n8n Review Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        704,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Human Review - AI Helpdesk",
+        "formDescription": "Review the customer question, write a verified answer, and approve it to send via WhatsApp.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "conversation_id",
+              "fieldType": "hiddenField"
+            },
+            {
+              "fieldLabel": "customer_question",
+              "fieldType": "textarea",
+              "defaultValue": "=   "
+            },
+            {
+              "fieldLabel": "ai_temporary_answer",
+              "fieldType": "textarea",
+              "defaultValue": "="
+            },
+            {
+              "fieldLabel": "reviewed_by",
+              "placeholder": "Enter reviewer name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "reviewed_answer",
+              "fieldType": "textarea",
+              "placeholder": "Write the final verified answer...",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "73f6f0db-2077-4ab9-aa76-6702ac89ed08",
+      "name": "Form Trigger - Human Review",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst b = $json;\n\n// ========================================\n// 1. Ambil data dari Form Human Review\n// ========================================\n\nconst id = String(b.conversation_id || '').trim();\n\nconst reviewedBy = String(b.reviewed_by || '').trim();\n\nconst reviewedAnswer = String(b.reviewed_answer || '').trim();\n\n// ========================================\n// 2. Validasi data\n// ========================================\n\nif (!id) {\n  throw new Error('Invalid conversation ID.');\n}\n\nif (!reviewedBy) {\n  throw new Error('Reviewed_by is required.');\n}\n\nif (!reviewedAnswer) {\n  throw new Error('Human verified answer is required.');\n}\n\n// ========================================\n// 3. Siapkan data untuk Update Supabase\n// ========================================\n\nreturn [{\n  json: {\n    id: id,\n    reviewed_by: reviewedBy,\n    reviewed_answer: reviewedAnswer,\n    reviewed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "2715882c-55c5-450b-a5ec-3f589da827bd",
+      "name": "Validate Form Submission",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ '[YOUR URL DATABASE]' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,phone"
+            },
+            {
+              "name": "id",
+              "value": "=eq.{{$json.id}}"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "18763ad3-4646-425f-93c4-46fd3a38ccbc",
+      "name": "Supabase - Get WhatsApp Recipient",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        432
+      ],
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ========================================\n// 1. Ambil data dari node sebelumnya\n// ========================================\n\nconst raw = $input.first().json;\n\n\n// ========================================\n// 2. Normalisasi data hasil query Supabase\n// ========================================\n\n// Menangani beberapa kemungkinan struktur output:\n// - Array langsung: [ { ... } ]\n// - Object dengan properti data: { data: [ { ... } ] }\n// - Object langsung: { ... }\n\nconst row = Array.isArray(raw)\n  ? raw[0]\n  : Array.isArray(raw.data)\n    ? raw.data[0]\n    : raw;\n\n\n// ========================================\n// 3. Validasi data percakapan\n// ========================================\n\n// Pastikan record percakapan ditemukan\n// dan memiliki ID.\n\nif (!row || row.id === undefined || row.id === null) {\n  throw new Error('Conversation not found in Supabase.');\n}\n\n\n// ========================================\n// 4. Validasi nomor WhatsApp\n// ========================================\n\n// Nomor WhatsApp diperlukan untuk\n// proses pengiriman jawaban melalui WhatsApp.\n\nif (!row.phone) {\n  throw new Error('WhatsApp phone number is missing.');\n}\n\n\n// ========================================\n// 5. Ambil data hasil validasi Form\n// ========================================\n\n// Mengambil data dari node Validate Form Submission,\n// seperti ID percakapan, reviewed_by, dan reviewed_answer.\n\nconst form = $('Validate Form Submission').first().json;\n\n\n// ========================================\n// 6. Gabungkan data Form dengan nomor WhatsApp\n// ========================================\n\n// Mempertahankan seluruh data dari Form\n// dan menambahkan nomor WhatsApp dari Supabase.\n\nreturn [\n  {\n    json: {\n      ...form,\n      phone: String(row.phone)\n    }\n  }\n];"
+      },
+      "id": "8d549ea4-2ea0-425b-8d17-7adf2c0fb217",
+      "name": "Combine Review Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ '[YOUR URL DATABASE]' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{$json.id}}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    review_status: 'approved',\n    reviewed_answer: $('Combine Review Data').first().json.reviewed_answer,\n    reviewed_by: $('Combine Review Data').first().json.reviewed_by,\n    reviewed_at: $('Combine Review Data').first().json.reviewed_at\n  }\n}}",
+        "options": {}
+      },
+      "id": "8b4d027a-725e-447a-bb96-658463b1f095",
+      "name": "Supabase - Update Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        432
+      ],
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.fonnte.com/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "[YOUR API KEY]"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{ $('Combine Review Data').first().json.phone }}"
+            },
+            {
+              "name": "message",
+              "value": "=Tindak lanjut dari tim Helpdesk untuk pertanyaan Anda:\n\n{{ $('Combine Review Data').first().json.reviewed_answer }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8a0d3102-577e-488a-b6b6-a8f6256b6534",
+      "name": "Fonnte - Send WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1168,
+        432
+      ],
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4e633fb7-7e4d-4d65-90c2-4a419cafe336",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1376,
+        432
+      ],
+      "id": "86049496-8cb4-4401-aba3-2d8174f7c64c",
+      "name": "IF - WhatsApp Send Success"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{ $('Supabase - Update Approved').first().json.id }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"human_reply_sent_at\": \"{{ $now.toISO() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1600,
+        320
+      ],
+      "id": "9571d699-d760-425d-ba9c-c9c1cb63439a",
+      "name": "Supabase - Update Human Reply Sent At"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Open Human Review": {
+      "main": [
+        [
+          {
+            "node": "Validate Review Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Review Link": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Set Under Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Set Under Review": {
+      "main": [
+        [
+          {
+            "node": "Redirect - Open n8n Review Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form Trigger - Human Review": {
+      "main": [
+        [
+          {
+            "node": "Validate Form Submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Form Submission": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Get WhatsApp Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Get WhatsApp Recipient": {
+      "main": [
+        [
+          {
+            "node": "Combine Review Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Review Data": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Update Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Update Approved": {
+      "main": [
+        [
+          {
+            "node": "Fonnte - Send WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fonnte - Send WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "IF - WhatsApp Send Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - WhatsApp Send Success": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Update Human Reply Sent At",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}

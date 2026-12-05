@@ -1,0 +1,279 @@
+{
+  "name": "[05]. ERROR - Centralized Workflow Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "65908908-fc1c-476a-859d-da0a8342f0ef",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1168,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// 1. Ambil data dari Error Trigger\n// ============================================\nconst errorData = $json;\n\n// ============================================\n// 2. Ambil informasi workflow dan execution\n// ============================================\nconst execution = errorData.execution ?? {};\nconst workflow = errorData.workflow ?? {};\n\nconst error =\n  execution.error ??\n  errorData.error ??\n  {};\n\n// ============================================\n// 3. Tentukan informasi error\n// ============================================\n\n// Nama workflow yang mengalami error\nconst workflowName =\n  workflow.name ?? 'unknown';\n\n// ID workflow\nconst workflowId =\n  workflow.id != null\n    ? String(workflow.id)\n    : null;\n\n// ID execution\nconst executionId =\n  execution.id != null\n    ? String(execution.id)\n    : null;\n\n// Nama node yang berkaitan dengan error\nconst failedNode =\n  execution.lastNodeExecuted ??\n  error.node?.name ??\n  null;\n\n// Pesan error, maksimal 4.000 karakter\nconst errorMessage = String(\n  error.message ??\n  error.description ??\n  errorData.message ??\n  'Unknown workflow error'\n).slice(0, 4000);\n\n// Waktu pencatatan error\nconst createdAt = new Date().toISOString();\n\n// Nilai status tetap open\nconst errorStatus = 'false';\n\n// ============================================\n// 4. Susun output untuk Supabase\n// ============================================\nconst errorLog = {\n  workflow_name: workflowName,\n  workflow_id: workflowId,\n  execution_id: executionId,\n  failed_node: failedNode,\n  error_message: errorMessage,\n  created_at: createdAt,\n  resolved: errorStatus\n};\n\n// ============================================\n// 5. Kembalikan data ke node berikutnya\n// ============================================\nreturn [\n  {\n    json: errorLog\n  }\n];"
+      },
+      "id": "952c4bf7-eb98-4ffa-a7ec-72bb2cd2a20c",
+      "name": "Format Error Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -944,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    workflow_name: $json.workflow_name,\n    workflow_id: $json.workflow_id,\n    execution_id: $json.execution_id,\n    failed_node: $json.failed_node,\n    error_message: $json.error_message,\n    created_at: $json.created_at,\n    resolved: $json.resolved\n  }\n}}",
+        "options": {}
+      },
+      "id": "c07b6ce2-d262-40d3-9ad0-38d3317fd326",
+      "name": "Save Error to Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -720,
+        -176
+      ],
+      "notesInFlow": true,
+      "notes": "Replace project ref/key and run the companion SQL first. Add Gmail notification after this node if desired."
+    },
+    {
+      "parameters": {
+        "sendTo": "[EMAIL ADDRESS]",
+        "subject": "={{ `[n8n ERROR] ${$('Format Error Context').first().json.workflow_name} - ${$('Format Error Context').first().json.failed_node || 'unknown node'}` }}",
+        "message": "=<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>n8n Workflow Error Notification</title>\n</head>\n\n<body style=\"margin:0; padding:24px; background-color:#f3f4f6; font-family:Arial,Helvetica,sans-serif; color:#1f2937;\">\n\n  <div style=\"max-width:680px; margin:0 auto; background-color:#ffffff; border:1px solid #e5e7eb; border-radius:10px; overflow:hidden;\">\n\n    <!-- Header -->\n    <div style=\"background-color:#b91c1c; padding:22px 24px; color:#ffffff;\">\n      <h2 style=\"margin:0; font-size:22px;\">\n        &#9888; n8n Workflow Error\n      </h2>\n\n      <p style=\"margin:8px 0 0; font-size:14px;\">\n        Sebuah workflow mengalami kegagalan saat dijalankan.\n      </p>\n    </div>\n\n    <!-- Main Content -->\n    <div style=\"padding:24px;\">\n\n      <p style=\"margin:0 0 18px; font-size:14px; line-height:1.6;\">\n        Silakan periksa detail error berikut dan lakukan investigasi terhadap eksekusi workflow yang gagal.\n      </p>\n\n      <!-- Error Details -->\n      <table style=\"width:100%; border-collapse:collapse; font-size:14px; table-layout:fixed;\">\n\n        <tr>\n          <td style=\"width:145px; padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Workflow\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">\n            {{ $('Format Error Context').first().json.workflow_name || '-' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Workflow ID\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">\n            {{ $('Format Error Context').first().json.workflow_id || '-' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Execution ID\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">\n            {{ $('Format Error Context').first().json.execution_id || '-' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Failed Node\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; color:#b91c1c; font-weight:bold; overflow-wrap:anywhere;\">\n            {{ $('Format Error Context').first().json.failed_node || '-' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Error Message\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; color:#b91c1c; overflow-wrap:anywhere; white-space:pre-wrap;\">\n            {{ $('Format Error Context').first().json.error_message || 'Detail error tidak tersedia.' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Waktu Error\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">\n            {{ $('Format Error Context').first().json.created_at || '-' }}\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"padding:12px; background-color:#f9fafb; border:1px solid #e5e7eb; font-weight:bold;\">\n            Resolved\n          </td>\n          <td style=\"padding:12px; border:1px solid #e5e7eb; overflow-wrap:anywhere;\">\n            {{\n              $('Format Error Context').first().json.resolved === true\n                ? 'Sudah diselesaikan'\n                : 'Belum diselesaikan'\n            }}\n          </td>\n        </tr>\n\n      </table>\n\n      <!-- UPDATE ERROR STATUS BUTTON -->\n      <div style=\"text-align:center; margin:28px 0;\">\n\n        <a\n          href=\"[YOUR_N8N_FORM_OR_WEBHOOK_URL] encodeURIComponent(String($('Save Error to Supabase').first().json.id || '')) }}&workflow_name={{ encodeURIComponent($('Format Error Context').first().json.workflow_name || '') }}&workflow_id={{ encodeURIComponent($('Format Error Context').first().json.workflow_id || '') }}&execution_id={{ encodeURIComponent(String($('Format Error Context').first().json.execution_id || '')) }}&failed_node={{ encodeURIComponent($('Format Error Context').first().json.failed_node || '') }}&error_message={{ encodeURIComponent($('Format Error Context').first().json.error_message || '') }}&created_at={{ encodeURIComponent($('Format Error Context').first().json.created_at || '') }}&resolved={{ encodeURIComponent(String($('Format Error Context').first().json.resolved ?? false)) }}\"\n          target=\"_blank\"\n          style=\"display:inline-block; background-color:#2563eb; color:#ffffff; text-decoration:none; padding:15px 30px; border-radius:7px; font-size:15px; font-weight:bold;\"\n        >\n          Update Error Status\n        </a>\n\n      </div>\n\n      <!-- Recommended Action -->\n      <div style=\"margin-top:24px; padding:16px; background-color:#fff7ed; border-left:4px solid #f97316; border-radius:4px;\">\n\n        <p style=\"margin:0 0 8px; font-weight:bold; color:#9a3412;\">\n          Tindak Lanjut\n        </p>\n\n        <p style=\"margin:0; font-size:14px; line-height:1.6; color:#7c2d12;\">\n          Silakan lakukan pemeriksaan terhadap workflow yang gagal. Setelah masalah diperbaiki, perbarui status penyelesaian melalui tombol Update Error Status.\n        </p>\n\n      </div>\n\n      <!-- Footer -->\n      <p style=\"margin:24px 0 0; font-size:12px; line-height:1.6; color:#6b7280;\">\n        Email ini dikirim secara otomatis oleh sistem pemantauan workflow n8n. Mohon tidak membalas email ini.\n      </p>\n    </div>\n  </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -480,
+        -176
+      ],
+      "id": "f8c30eb8-3969-4551-919c-28df232a1ae5",
+      "name": "Email - Central Error Alert"
+    },
+    {
+      "parameters": {
+        "formTitle": "Central Error Resolution",
+        "formDescription": "Review workflow error details and update the resolution status.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "error_record_id",
+              "fieldType": "hiddenField"
+            },
+            {
+              "fieldLabel": "workflow_name"
+            },
+            {
+              "fieldName": "workflow_id",
+              "fieldType": "hiddenField"
+            },
+            {
+              "fieldLabel": "execution_id"
+            },
+            {
+              "fieldLabel": "failed_node"
+            },
+            {
+              "fieldLabel": "error_message",
+              "fieldType": "textarea"
+            },
+            {
+              "fieldLabel": "created_at"
+            },
+            {
+              "fieldLabel": "resolved",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "false"
+                  },
+                  {
+                    "option": "true"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Submit Update",
+          "path": "central-error-resolution"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        -1136,
+        80
+      ],
+      "id": "3596c48d-2afc-43a5-b258-adfa55b1a0ab",
+      "name": "Form Trigger - Update Error Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Ambil data dari Form Trigger\nconst form = $input.first().json;\n\n// 2. Validasi ID record Supabase\nconst errorRecordId = String(form.error_record_id ?? '').trim();\nif (!errorRecordId) {\n  throw new Error('Error record ID is missing.');\n}\n\n// 3. Validasi status resolved\nconst resolvedValue = String(form.resolved ?? '').trim().toLowerCase();\nif (!['true', 'false'].includes(resolvedValue)) {\n  throw new Error('Invalid resolved value. Expected true or false.');\n}\n\n// 4. Siapkan data untuk Supabase\nreturn [{\n  json: {\n    error_record_id: errorRecordId,\n    resolved: resolvedValue === 'true'\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -864,
+        80
+      ],
+      "id": "b54549f3-35a7-4751-a344-aeed870f88fa",
+      "name": "Validate Error Update"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{$json.error_record_id}}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { resolved: $json.resolved } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -592,
+        80
+      ],
+      "id": "67e385b6-78e2-4775-8e3b-9eba8c607224",
+      "name": "Supabase - Update Resolved",
+      "notesInFlow": true,
+      "notes": "Supabase - Update Resolved"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error Context": {
+      "main": [
+        [
+          {
+            "node": "Save Error to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Error to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Email - Central Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form Trigger - Update Error Status": {
+      "main": [
+        [
+          {
+            "node": "Validate Error Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Error Update": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Update Resolved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}

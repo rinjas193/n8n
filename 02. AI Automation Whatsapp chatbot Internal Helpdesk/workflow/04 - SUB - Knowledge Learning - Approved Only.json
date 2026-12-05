@@ -1,0 +1,263 @@
+{
+  "name": "[04]. SUB - Knowledge Learning (Approved Only)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "39eee3e6-2f7f-4738-bf01-9ac03b9f2445",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,phone,question,reviewed_answer,review_status,knowledge_status"
+            },
+            {
+              "name": "review_status",
+              "value": "eq.approved"
+            },
+            {
+              "name": "knowledge_status",
+              "value": "eq.pending"
+            },
+            {
+              "name": "reviewed_answer",
+              "value": "not.is.null"
+            },
+            {
+              "name": "order",
+              "value": "created_at.asc"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "37b9a254-f731-46cc-926e-a8a5550f28bc",
+      "name": "Get Approved Chat Logs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Only approved human-reviewed answers not yet ingested into the knowledge base are processed."
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================\n// 1. AMBIL SELURUH DATA INPUT\n// =====================================================\n\n// Mengambil seluruh item yang masuk ke Code node.\n// Jika properti json berupa array, elemen array akan\n// dipisahkan menjadi item-item tersendiri.\nconst rows = $input.all().flatMap((item) =>\n  Array.isArray(item.json)\n    ? item.json\n    : [item.json]\n);\n\n\n// =====================================================\n// 2. FILTER DATA YANG SIAP MASUK KNOWLEDGE BASE\n// =====================================================\n\n// Hanya memilih data yang memenuhi seluruh kondisi:\n// - Memiliki ID percakapan.\n// - Memiliki pertanyaan.\n// - Memiliki jawaban yang telah disetujui.\n// - Status review adalah \"approved\".\n// - Status Knowledge Base masih \"pending\".\nconst approvedDocuments = rows.filter((row) =>\n  row?.id &&\n  row.question &&\n  row.reviewed_answer &&\n  row.review_status === 'approved' &&\n  row.knowledge_status === 'pending'\n);\n\n\n// =====================================================\n// 3. FORMAT DATA UNTUK KNOWLEDGE INGESTION\n// =====================================================\n\n// Mengubah setiap data terpilih menjadi format output\n// yang dibutuhkan oleh proses Knowledge Ingestion.\n//\n// chat_log_id : ID baris dari tabel chat_logs.\n// content     : Gabungan pertanyaan dan jawaban resmi.\nreturn approvedDocuments.map((row) => ({\n  json: {\n    chat_log_id: row.id,\n\n    content:\n      `Question: ${String(row.question).trim()}\\n\\n` +\n      `Approved answer: ${String(row.reviewed_answer).trim()}`\n  }\n}));"
+      },
+      "id": "9620a651-5830-40ef-ac5a-c84cc9d64d51",
+      "name": "Prepare Knowledge Document",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "[YOUR API KEY]"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    model: \"models/gemini-embedding-001\",\n    content: {\n      parts: [\n        {\n          text: $(\"Prepare Knowledge Document\").item.json.content\n        }\n      ]\n    }\n  }\n}}",
+        "options": {}
+      },
+      "id": "9df0cec1-1e59-409b-865f-73030995e440",
+      "name": "Gemini - Embed Approved Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Embedding dimension must match extensions.vector(768)."
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Ambil dokumen sumber\nconst src = $('Prepare Knowledge Document').item.json;\n\n// 2. Ambil embedding dari node HTTP Request sebelumnya\nconst v = $json.embedding?.values;\n\n// 3. Validasi jumlah dimensi\nif (!Array.isArray(v) || v.length !== 3072) {\n  throw new Error(\n    `Expected 3072 embedding values; got ${v?.length ?? 'none'}`\n  );\n}\n\n// 4. Validasi nilai numerik\nif (!v.every(value =>\n  typeof value === 'number' && Number.isFinite(value)\n)) {\n  throw new Error(\n    'Embedding contains invalid or non-numeric values.'\n  );\n}\n\n// 5. Siapkan payload untuk Supabase RPC\nreturn [\n  {\n    json: {\n      p_chat_log_id: src.chat_log_id,\n      p_content: src.content,\n      p_embedding_text: `[${v.join(',')}]`\n    }\n  }\n];"
+      },
+      "id": "1512ab5a-ba79-4d64-8f82-d206d014b2f5",
+      "name": "Prepare RPC Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "79a60ca8-7be5-4406-a39a-cc1030f6d549",
+      "name": "Insert Approved Knowledge + Mark Added",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Requires ingest_approved_chat SQL function from the companion SQL file. Duplicate prevention is enforced in SQL."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Approved Chat Logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approved Chat Logs": {
+      "main": [
+        [
+          {
+            "node": "Prepare Knowledge Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Knowledge Document": {
+      "main": [
+        [
+          {
+            "node": "Gemini - Embed Approved Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini - Embed Approved Answer": {
+      "main": [
+        [
+          {
+            "node": "Prepare RPC Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare RPC Payload": {
+      "main": [
+        [
+          {
+            "node": "Insert Approved Knowledge + Mark Added",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "eL6tmRdi0ZKJzwSh",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}
