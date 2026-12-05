@@ -1,0 +1,8 @@
+{
+  "conversation_id": 101,
+  "customer_question": "What is the procedure for requesting annual leave?",
+  "ai_temporary_answer": "I could not find a sufficiently supported answer in the knowledge base. The helpdesk team will review it.",
+  "reviewed_by": "Helpdesk Reviewer",
+  "reviewed_answer": "Please submit your annual leave request through the HR portal and obtain approval from your direct manager, in accordance with the current leave policy.",
+  "_note": "Synthetic example only. The answer is illustrative and is not an actual company policy."
+}

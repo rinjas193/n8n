@@ -1,0 +1,3 @@
+id,phone,question,answer,route,status,source,review_status,reviewed_by,reviewed_answer,knowledge_status
+101,6281234567890,What is the procedure for requesting annual leave?,Escalated to human review,human_fallback,fallback,whatsapp,approved,Helpdesk Reviewer,Please submit your request through the HR portal.,pending
+102,6281987654321,Where can I find the office attendance policy?,Please refer to the internal HR policy portal.,answered,answered,whatsapp,,,pending
