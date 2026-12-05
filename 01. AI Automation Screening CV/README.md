@@ -107,6 +107,7 @@ The parser example defines `Score`, `Alasan_diterima`, and `Alasan_tidak_diterim
 ├── screenshots/
 │   └── workflow-overview.png
 └── sample-data/
+    ├── applicant_records_schema_table.sql
     ├── test-scenarios.json
     ├── test-scenarios.csv
     └── position-reference-examples.json
