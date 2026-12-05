@@ -1,0 +1,7 @@
+{
+  "body": {
+    "sender": "6281234567890",
+    "message": "What is the procedure for requesting annual leave?"
+  },
+  "_note": "Synthetic example only. Replace the phone number and payload shape with a test payload from your WhatsApp gateway."
+}
