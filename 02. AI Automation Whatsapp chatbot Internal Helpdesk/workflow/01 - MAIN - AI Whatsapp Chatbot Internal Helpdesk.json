@@ -1,0 +1,455 @@
+{
+  "name": "[01]. MAIN - AI Whatsapp Chatbot Internal Helpdesk",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-ai-demo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b3c6669a-fdc9-430a-9767-5dd71f501d4a",
+      "name": "Webhook - Fonnte Incoming",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        224
+      ],
+      "notesInFlow": true,
+      "notes": "Demo endpoint. Configure the Fonnte webhook to this URL after testing."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 1. MENGAMBIL DATA INPUT\n// ============================================================\n// Mengambil item pertama yang masuk ke Code node.\n// Jika input kosong atau json tidak tersedia, gunakan objek kosong.\nconst x = $input.first()?.json ?? {};\n\n\n// ============================================================\n// 2. MENENTUKAN SUMBER DATA\n// ============================================================\n// Jika data berada di dalam properti \"body\", gunakan isi body.\n// Jika tidak ada properti \"body\", gunakan data input secara langsung.\n// Ini membantu menangani beberapa format webhook yang berbeda.\nconst body = x.body ?? x;\n\n\n// ============================================================\n// 3. MENGAMBIL DAN MEMBERSIHKAN NOMOR TELEPON\n// ============================================================\n// Nomor telepon dapat berasal dari:\n// - sender\n// - phone\n// - from\n//\n// Operator ?? memilih properti pertama yang nilainya bukan null\n// atau undefined. String() mengubah nilainya menjadi teks,\n// sedangkan trim() menghapus spasi di awal dan akhir.\nconst phone = String(\n  body.sender ?? body.phone ?? body.from ?? ''\n).trim();\n\n\n// ============================================================\n// 4. MENGAMBIL DAN MEMBERSIHKAN PESAN PENGGUNA\n// ============================================================\n// Isi pesan dapat berasal dari:\n// - message\n// - text\n// - body\n//\n// Jika tidak ditemukan, gunakan string kosong.\n// trim() menghapus spasi di awal dan akhir pesan.\nconst question = String(\n  body.message ?? body.text ?? body.body ?? ''\n).trim();\n\n\n// ============================================================\n// 5. VALIDASI INPUT WAJIB\n// ============================================================\n// Periksa apakah nomor telepon atau pesan kosong.\n//\n// Jika salah satu kosong:\n// - success = false\n// - route = invalid_input\n// - answer berisi pesan untuk meminta pengguna mengirim ulang\n// - error_code menjelaskan penyebab kegagalan\n//\n// Workflow dapat menggunakan route ini untuk mengarahkan\n// data ke jalur penanganan input tidak valid.\nif (!phone || !question) {\n  return [\n    {\n      json: {\n        success: false,\n        route: 'invalid_input',\n        phone,\n        question,\n\n        // Pesan yang dapat dikirim kembali kepada pengguna.\n        answer:\n          'Maaf, pesan tidak dapat diproses. Silakan kirim ulang pertanyaan Anda.',\n\n        // Kode untuk mengidentifikasi penyebab input tidak valid.\n        error_code: 'MISSING_PHONE_OR_MESSAGE',\n      },\n    },\n  ];\n}\n\n\n// ============================================================\n// 6. MENGEMBALIKAN DATA JIKA INPUT VALID\n// ============================================================\n// Jika nomor telepon dan pesan tersedia:\n// - success = true menandakan validasi berhasil\n// - phone berisi nomor telepon pengguna\n// - question berisi pesan pengguna\n// - source menunjukkan asal pesan\n// - received_at mencatat waktu penerimaan data dalam format ISO\n//\n// Data ini dapat diteruskan ke AI Agent, Supabase, atau node lain.\nreturn [\n  {\n    json: {\n      success: true,\n      phone,\n      question,\n      source: 'whatsapp',\n      received_at: new Date().toISOString(),\n    },\n  },\n];"
+      },
+      "id": "153b33b7-98cb-4d76-8a65-62a2d4bfd2d6",
+      "name": "Normalize Incoming Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1200,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid-cond",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "20add551-2f28-43d5-b1ab-991464900520",
+      "name": "IF - Input Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -960,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "answer-cond",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "419c2d7c-9540-40dc-9805-d7e502fad62f",
+      "name": "IF - Answer Available",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -480,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.fonnte.com/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{ $('Normalize Incoming Message').item.json.phone }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.answer }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bd7339ca-33d8-4e58-87ee-356ec5a8622d",
+      "name": "HTTP Request - Fonnte Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -272,
+        -144
+      ],
+      "notesInFlow": true,
+      "notes": "Replace YOUR_FONNTE_TOKEN. Prefer n8n credentials/secret environment variables over hardcoding tokens."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.fonnte.com/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "target",
+              "value": "={{ $('Normalize Incoming Message').item.json.phone }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.answer || 'Maaf, sistem kami sedang mengalami kendala. Tim terkait sedang menangani masalah ini. Silakan coba kembali beberapa saat lagi.' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5204399-69cf-4614-809e-9ae1324ab451",
+      "name": "HTTP Request - Fonnte Fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -272,
+        64
+      ],
+      "notesInFlow": true,
+      "notes": "Sends the fallback/system-error message returned by the AI sub-workflow. This avoids hardcoding one message for every failure."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: $json.error_code, message: 'Missing sender or message' } }}",
+        "options": {}
+      },
+      "id": "43efd03b-dd24-4242-9841-27d2f151ddb7",
+      "name": "Respond - Invalid Input",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        -720,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "[REPLACE_WITH_WORKFLOW_OR_RESOURCE_ID]",
+          "mode": "list",
+          "cachedResultUrl": "[RECONFIGURE WORKFLOW REFERENCE IN N8N]",
+          "cachedResultName": "[02]. SUB - AI Agent RAG"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "question": "={{ $json.question }}",
+            "phone": "={{ $json.phone }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "2b370014-4925-43b4-9d4c-6cabf93c83b1",
+      "name": "Execute Sub-workflow - AI Agent RAG",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -720,
+        112
+      ],
+      "notesInFlow": true,
+      "onError": "continueErrorOutput",
+      "notes": "Select the imported SUB - AI Agent RAG workflow. The error output is routed to a safe WhatsApp message and a technical email alert."
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// 1. MENGAMBIL DATA PESAN ASLI\n// ============================================================\n// Mengambil data dari node \"Normalize Incoming Message\".\n// Data ini digunakan untuk memperoleh nomor telepon dan\n// pertanyaan pengguna yang mengalami kegagalan pemrosesan.\n//\n// Contoh data:\n// {\n//   \"phone\": \"628123456789\",\n//   \"question\": \"Bagaimana cara mengajukan cuti?\"\n// }\n//\n// Catatan:\n// Pastikan node \"Normalize Incoming Message\" sudah dijalankan\n// dan memiliki output pada eksekusi workflow ini.\nconst input = $('Normalize Incoming Message').first().json ?? {};\n\n\n// ============================================================\n// 2. MENGAMBIL INFORMASI KESALAHAN\n// ============================================================\n// Jika objek $json memiliki properti \"error\", gunakan properti itu.\n// Jika tidak, gunakan seluruh objek $json sebagai sumber informasi.\n//\n// Tujuannya adalah agar kode dapat menangani beberapa format\n// output kesalahan dari node n8n.\nconst e = $json.error ?? $json;\n\n\n// ============================================================\n// 3. MENYIAPKAN HASIL PENANGANAN KESALAHAN\n// ============================================================\n// Menghasilkan satu item JSON yang menandakan proses gagal.\n//\n// Penjelasan field:\n// - success       : false karena proses mengalami kegagalan.\n// - phone         : nomor telepon pengguna.\n// - question      : pertanyaan yang sedang diproses.\n// - source        : sumber pesan, yaitu WhatsApp.\n// - route         : system_error untuk menandai kesalahan sistem.\n// - status        : error untuk menandai status kegagalan.\n// - answer        : pesan aman yang dapat dikirim kepada pengguna.\n// - error_message : rincian teknis kesalahan untuk pencatatan.\n// - created_at    : waktu pembuatan catatan kesalahan.\n//\n// Pesan untuk pengguna tidak menampilkan rincian teknis internal.\nreturn [\n  {\n    json: {\n      // Menandakan bahwa pemrosesan tidak berhasil.\n      success: false,\n\n      // Identitas pengguna dan pertanyaan yang sedang diproses.\n      phone: input.phone ?? '',\n      question: input.question ?? '',\n\n      // Menandai sumber pesan.\n      source: 'whatsapp',\n\n      // Kategori dan status kesalahan sistem.\n      route: 'system_error',\n      status: 'error',\n\n      // Pesan aman untuk dikirim kepada pengguna.\n      answer:\n        'Maaf, sistem kami sedang mengalami kendala teknis. Tim terkait sudah diberi notifikasi dan sedang menangani masalah ini. Silakan coba kembali beberapa saat lagi.',\n\n      // Mengambil informasi kesalahan dari node sebelumnya.\n      // Urutan prioritas:\n      // 1. e.message\n      // 2. e.description\n      // 3. Representasi JSON dari objek kesalahan\n      //\n      // slice(0, 4000) membatasi panjang pesan maksimal 4.000\n      // karakter agar data kesalahan tidak terlalu panjang.\n      error_message: String(\n        e.message ??\n        e.description ??\n        JSON.stringify(e)\n      ).slice(0, 4000),\n\n      // Mencatat waktu saat hasil kesalahan dibuat.\n      // Format ISO 8601 menggunakan zona waktu UTC.\n      created_at: new Date().toISOString(),\n    },\n  },\n];"
+      },
+      "id": "60fad0f5-81db-46c6-b91d-6c0e3dfae86f",
+      "name": "Format Main Workflow Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        224
+      ],
+      "notesInFlow": true,
+      "notes": "Safe response if the called sub-workflow fails before it can return its own handled error."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "[YOUR AUTHORIZATION]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { phone:$json.phone, question:$json.question, answer:$json.answer, route:$json.route, status:$json.status, source:$json.source, review_status:null, knowledge_status:'pending' } }}",
+        "options": {}
+      },
+      "id": "ad0cf355-405a-43c2-b8b9-23bb6b19a2c4",
+      "name": "Save Main Workflow Error to chat_logs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        368
+      ],
+      "notesInFlow": true,
+      "onError": "continueRegularOutput",
+      "notes": "Logs execution errors. Configure server-side Supabase access."
+    },
+    {
+      "parameters": {
+        "sendTo": "[EMAIL ADDRESS]",
+        "subject": "={{ `[WhatsApp AI] Main workflow execution error - ${$('Format Main Workflow Error').first().json.phone}` }}",
+        "message": "={{ `\n<div style=\"font-family: Arial, Helvetica, sans-serif; max-width: 650px; margin: 0 auto; color: #333333; border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;\">\n\n  <div style=\"background-color: #b91c1c; color: #ffffff; padding: 22px 24px;\">\n    <h2 style=\"margin: 0; font-size: 22px;\">⚠️ Notifikasi Error Workflow</h2>\n    <p style=\"margin: 8px 0 0; font-size: 14px;\">\n      Sistem WhatsApp AI Bot mengalami gangguan teknis.\n    </p>\n  </div>\n\n  <div style=\"padding: 24px;\">\n    <p style=\"margin-top: 0;\">Halo Tim Teknis,</p>\n\n    <p>\n      Terjadi error saat workflow WhatsApp AI Bot berjalan.\n      Silakan periksa informasi berikut dan lakukan investigasi.\n    </p>\n\n    <table style=\"width: 100%; border-collapse: collapse; font-size: 14px;\">\n      <tr>\n        <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb; width: 130px;\"><strong>Workflow</strong></td>\n        <td style=\"padding: 12px; border: 1px solid #e5e7eb;\">MAIN - WhatsApp AI Bot</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb;\"><strong>Nomor Telepon</strong></td>\n        <td style=\"padding: 12px; border: 1px solid #e5e7eb;\">${$('Format Main Workflow Error').first().json.phone ?? '-'}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb;\"><strong>Pertanyaan</strong></td>\n        <td style=\"padding: 12px; border: 1px solid #e5e7eb; white-space: pre-wrap; overflow-wrap: anywhere;\">${$('Format Main Workflow Error').first().json.question ?? '-'}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 12px; background-color: #fef2f2; border: 1px solid #e5e7eb;\"><strong>Detail Error</strong></td>\n        <td style=\"padding: 12px; border: 1px solid #e5e7eb; color: #b91c1c; white-space: pre-wrap; overflow-wrap: anywhere;\">${$('Format Main Workflow Error').first().json.error_message ?? 'Detail error tidak tersedia'}</td>\n      </tr>\n      <tr>\n        <td style=\"padding: 12px; background-color: #f9fafb; border: 1px solid #e5e7eb;\"><strong>Waktu</strong></td>\n        <td style=\"padding: 12px; border: 1px solid #e5e7eb;\">${$('Format Main Workflow Error').first().json.created_at ?? '-'}</td>\n      </tr>\n    </table>\n\n    <div style=\"margin-top: 24px; padding: 16px; background-color: #fff7ed; border-left: 4px solid #f97316; border-radius: 4px;\">\n      <strong>Langkah berikutnya</strong>\n      <p style=\"margin: 8px 0 0; font-size: 14px;\">\n        Buka n8n, periksa riwayat <em>Executions</em> pada workflow terkait,\n        lalu telusuri node yang gagal untuk mengetahui penyebabnya.\n      </p>\n    </div>\n\n    <p style=\"margin-top: 24px; font-size: 12px; color: #6b7280;\">\n      Email ini dikirim otomatis oleh sistem monitoring WhatsApp AI Bot.\n      Mohon tidak membalas email ini.\n    </p>\n  </div>\n</div>\n` }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -16,
+        368
+      ],
+      "id": "cda49fdd-addb-498f-9aed-4f0a9409dee5",
+      "name": "Kirim Email: Error to chat_logs"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook - Fonnte Incoming": {
+      "main": [
+        [
+          {
+            "node": "Normalize Incoming Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Incoming Message": {
+      "main": [
+        [
+          {
+            "node": "IF - Input Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Input Valid": {
+      "main": [
+        [
+          {
+            "node": "Execute Sub-workflow - AI Agent RAG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Invalid Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Sub-workflow - AI Agent RAG": {
+      "main": [
+        [
+          {
+            "node": "IF - Answer Available",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Main Workflow Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Answer Available": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Fonnte Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request - Fonnte Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Main Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Save Main Workflow Error to chat_logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Main Workflow Error to chat_logs": {
+      "main": [
+        [
+          {
+            "node": "Kirim Email: Error to chat_logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Email: Error to chat_logs": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Fonnte Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "eL6tmRdi0ZKJzwSh",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}
