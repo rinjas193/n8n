@@ -1,0 +1,158 @@
+{
+  "name": "02 -- Subworkflow - Customer Confirmation Filter",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "5e17ec31-68df-466c-a344-67ae5b8001a3",
+      "name": "When Executed by Main Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * PREPARE FILTER CONTEXT\n * ============================================================\n *\n * TUJUAN:\n * 1. Mengumpulkan seluruh data AR Aging.\n * 2. Mengambil metadata periode konfirmasi.\n * 3. Menghitung Fiscal Year dan Fiscal Quarter.\n * 4. Menyiapkan konteks untuk Filter & Group Eligible Customers.\n *\n * PENANGANAN DATA KOSONG:\n * - Tidak ada input       -> return []\n * - Semua input kosong    -> return []\n * - Tidak ada AR rows     -> return []\n * - Tidak melempar error hanya karena tidak ada data.\n *\n * OUTPUT:\n * Satu item JSON berisi seluruh konteks filter.\n *\n * ============================================================\n */\n\n\n// =====================================================\n// 1. GET ALL INPUT ITEMS\n// =====================================================\n\nconst inputItems = $input.all();\n\n\n// =====================================================\n// 2. HANDLE EMPTY INPUT\n// =====================================================\n\n// Jika tidak ada data AR Aging,\n// hentikan alur secara normal tanpa error.\n\nif (inputItems.length === 0) {\n  return [];\n}\n\n\n// =====================================================\n// 3. GET FIRST ROW\n// =====================================================\n\nconst firstRow = inputItems[0]?.json || {};\n\n\n// =====================================================\n// 4. COLLECT AR ROWS\n// =====================================================\n\n// Mengumpulkan seluruh item Prepare Customers\n// menjadi satu array ar_rows.\n//\n// Item kosong akan diabaikan.\n\nconst arRows = inputItems\n  .map(item => item.json)\n  .filter(row =>\n    row &&\n    typeof row === 'object' &&\n    !Array.isArray(row) &&\n    Object.keys(row).length > 0\n  );\n\n\n// =====================================================\n// 5. HANDLE EMPTY AR ROWS\n// =====================================================\n\n// Jika seluruh item kosong,\n// tidak meneruskan proses ke Get Confirmation Letters FY.\n\nif (arRows.length === 0) {\n  return [];\n}\n\n\n// =====================================================\n// 6. GET CONFIRMATION PERIOD\n// =====================================================\n\n// Menggunakan period_end dari Prepare Customers.\n// Contoh: 2026-09-30\n\nconst periodEnd = firstRow.period_end;\n\n\n// =====================================================\n// 7. VALIDATE PERIOD END\n// =====================================================\n\nif (!periodEnd) {\n  throw new Error(\n    'period_end tidak ditemukan pada input AR Aging.'\n  );\n}\n\n// Validasi format tanggal YYYY-MM-DD.\n\nconst periodEndText = String(periodEnd).trim();\n\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(periodEndText)) {\n  throw new Error(\n    `Format period_end tidak valid: ${periodEndText}`\n  );\n}\n\nconst periodDate = new Date(\n  `${periodEndText}T00:00:00Z`\n);\n\n// Pastikan tanggal benar-benar valid,\n// termasuk validasi hari dan bulan.\n\nif (\n  Number.isNaN(periodDate.getTime()) ||\n  periodDate.toISOString().slice(0, 10) !== periodEndText\n) {\n  throw new Error(\n    `period_end tidak valid: ${periodEndText}`\n  );\n}\n\n\n// =====================================================\n// 8. CALCULATE FISCAL YEAR AND QUARTER\n// =====================================================\n\nconst confirmationYear = periodDate.getUTCFullYear();\n\nconst confirmationMonth = periodDate.getUTCMonth() + 1;\n\nconst quarter = Math.ceil(confirmationMonth / 3);\n\n\n// =====================================================\n// 9. CALCULATE FISCAL YEAR RANGE\n// =====================================================\n\nconst fiscalYearStart = `${confirmationYear}-01-01`;\n\nconst fiscalYearEnd = `${confirmationYear}-12-31`;\n\n\n// =====================================================\n// 10. RETURN FILTER CONTEXT\n// =====================================================\n\nreturn [\n  {\n    json: {\n\n      // Identitas proses\n      run_id: firstRow.run_id ?? null,\n      mode: firstRow.mode ?? null,\n\n      // Informasi periode\n      year: confirmationYear,\n      quarter: quarter,\n\n      period_end: periodEndText,\n\n      // Fiscal Year\n      fiscal_year: confirmationYear,\n      fiscal_quarter: quarter,\n\n      fiscal_year_start: fiscalYearStart,\n      fiscal_year_end: fiscalYearEnd,\n\n      // Seluruh data AR Aging\n      ar_rows: arRows,\n\n      // Status proses\n      filter_context_status: 'READY'\n\n    }\n  }\n];"
+      },
+      "id": "2e8a2f29-fbe4-42e7-aea1-a89cb9a71912",
+      "name": "Prepare Filter Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": false,
+      "notes": "Menghitung periode tutup kuartal dari bulan eksekusi. Oktober menghasilkan Q3 dengan period_end 30 September, bukan 31 September. Workflow utama boleh mengirim confirmation_period_end untuk override."
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "customer_code,customer_name,period_end,status"
+            },
+            {
+              "name": "period_end",
+              "value": "=gte.{{$json.fiscal_year_start}}"
+            },
+            {
+              "name": "and",
+              "value": "=(period_end.lte.{{$json.fiscal_year_end}})"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "cd552e0a-3290-410a-a2b3-5fe37df0b1e9",
+      "name": "Get Confirmation Letters FY",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        432,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "READ ONLY: mengambil customer_code, customer_name, period_end, status dari public.confirmation_letters untuk seluruh FY. Tidak membuat atau mengubah tabel."
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * AR AGING - CUSTOMER ELIGIBILITY FILTER\n * ============================================================\n *\n * TUJUAN:\n * Menentukan customer yang memenuhi syarat untuk menerima\n * surat konfirmasi AR Aging berdasarkan riwayat konfirmasi.\n *\n * ATURAN FILTER:\n * PENDING_APPROVAL, APPROVED, SENT = diblokir.\n * REJECTED, REJECT, FAILED = boleh diproses ulang.\n *\n * PENANGANAN DATA KOSONG:\n * - Tidak ada ar_rows       -> return []\n * - Tidak ada customer baru -> return []\n * - Semua customer diblokir -> return []\n * - Tidak melempar error hanya karena tidak ada data eligible.\n *\n * OUTPUT:\n * Satu item JSON untuk setiap customer eligible.\n * ============================================================\n */\n\n\n// ============================================================\n// 1. MENGAMBIL DATA PREPARE FILTER CONTEXT\n// ============================================================\n\nconst ctx = $('Prepare Filter Context').first()?.json || {};\n\nconst arRows = Array.isArray(ctx.ar_rows)\n  ? ctx.ar_rows\n  : [];\n\n// Jika tidak ada data AR Aging, hentikan proses secara normal.\nif (arRows.length === 0) {\n  return [];\n}\n\nconst fy = Number(ctx.fiscal_year);\n\nif (!Number.isInteger(fy)) {\n  throw new Error('Fiscal Year tidak valid.');\n}\n\n\n// ============================================================\n// 2. MENGAMBIL RIWAYAT SURAT KONFIRMASI\n// ============================================================\n\nconst historyRows = $('Get Confirmation Letters FY')\n  .all()\n  .flatMap(item => {\n\n    const data = item.json;\n\n    if (Array.isArray(data)) {\n      return data;\n    }\n\n    if (Array.isArray(data?.body)) {\n      return data.body;\n    }\n\n    if (data?.body && typeof data.body === 'object') {\n      return [data.body];\n    }\n\n    return [data];\n\n  })\n  .filter(row => row && row.customer_code);\n\n\n// ============================================================\n// 3. STATUS YANG MEMBLOKIR CUSTOMER\n// ============================================================\n\nconst blockingStatuses = new Set([\n  'PENDING_APPROVAL',\n  'APPROVED',\n  'SENT'\n]);\n\n\n// ============================================================\n// 4. MEMBUAT DAFTAR CUSTOMER YANG SUDAH DIPROSES\n// ============================================================\n\nconst handledKeys = new Set(\n\n  historyRows\n\n    .filter(row => {\n\n      const status = String(row.status || '')\n        .trim()\n        .toUpperCase();\n\n      const periodYear = row.period_end\n        ? Number(String(row.period_end).slice(0, 4))\n        : null;\n\n      return (\n        periodYear === fy &&\n        blockingStatuses.has(status)\n      );\n\n    })\n\n    .map(row => String(row.customer_code).trim())\n\n);\n\n\n// ============================================================\n// 5. MENYIAPKAN PENGELOMPOKAN CUSTOMER\n// ============================================================\n\nconst grouped = new Map();\n\n\n// ============================================================\n// 6. MEMFILTER DAN MENGELOMPOKKAN DATA AR AGING\n// ============================================================\n\nfor (const row of arRows) {\n\n  // ----------------------------------------------------------\n  // 6A. MENGAMBIL IDENTITAS CUSTOMER\n  // ----------------------------------------------------------\n\n  const code = String(row.customer_code || '').trim();\n  const name = String(row.customer_name || '').trim();\n\n  if (!code) continue;\n\n\n  // ----------------------------------------------------------\n  // 6B. IDENTITAS UNIK CUSTOMER\n  // ----------------------------------------------------------\n\n  const key = code;\n\n\n  // ----------------------------------------------------------\n  // 6C. MEMERIKSA RIWAYAT KONFIRMASI\n  // ----------------------------------------------------------\n\n  // Customer dengan status PENDING_APPROVAL, APPROVED,\n  // atau SENT tidak diproses kembali.\n\n  if (handledKeys.has(key)) continue;\n\n\n  // ----------------------------------------------------------\n  // 6D. MEMBUAT KELOMPOK CUSTOMER BARU\n  // ----------------------------------------------------------\n\n  if (!grouped.has(key)) {\n\n    grouped.set(key, {\n\n      ...row,\n\n      customer_code: code,\n      customer_name: name,\n\n      fiscal_year: fy,\n      fiscal_quarter: ctx.fiscal_quarter,\n\n      quarter_key: `${fy}-Q${ctx.fiscal_quarter}`,\n\n      period_end: ctx.period_end,\n\n      invoice_details: [],\n\n      total_outstanding_amount: 0\n\n    });\n\n  }\n\n\n  // ----------------------------------------------------------\n  // 6E. MENGAMBIL KELOMPOK CUSTOMER\n  // ----------------------------------------------------------\n\n  const customer = grouped.get(key);\n\n\n  // ----------------------------------------------------------\n  // 6F. MENGHITUNG OUTSTANDING AMOUNT\n  // ----------------------------------------------------------\n\n  const amount = Number(row.outstanding_amount || 0);\n\n  if (!Number.isFinite(amount)) {\n    throw new Error(\n      `outstanding_amount tidak valid untuk customer ${code}`\n    );\n  }\n\n  customer.total_outstanding_amount += amount;\n\n\n  // ----------------------------------------------------------\n  // 6G. MENYIMPAN DETAIL INVOICE CUSTOMER\n  // ----------------------------------------------------------\n\n  customer.invoice_details.push({\n\n    customer_code: code,\n    customer_name: name,\n\n    posting_date: row.posting_date || null,\n    due_date: row.due_date || null,\n\n    outstanding_amount: amount,\n\n    currency: row.currency || 'IDR',\n\n    invoice_no: row.invoice_no || ''\n\n  });\n\n}\n\n\n// ============================================================\n// 7. MENGHASILKAN OUTPUT CUSTOMER ELIGIBLE\n// ============================================================\n\nconst results = [...grouped.values()].map(customer => ({\n\n  json: {\n\n    ...customer,\n\n    amount: customer.total_outstanding_amount,\n\n    invoice_no: customer.invoice_details\n      .map(invoice => invoice.invoice_no)\n      .filter(Boolean)\n      .join(', '),\n\n    invoice_count: customer.invoice_details.length,\n\n    filter_status: 'ELIGIBLE'\n\n  }\n\n}));\n\n\n// ============================================================\n// 8. JIKA TIDAK ADA CUSTOMER YANG ELIGIBLE\n// ============================================================\n\n// Mengembalikan nol item.\n// Tidak menggunakan throw new Error().\n// Workflow tetap dapat selesai dengan status Success.\n\nif (results.length === 0) {\n  return [];\n}\n\n\n// ============================================================\n// 9. RETURN OUTPUT\n// ============================================================\n\nreturn results;"
+      },
+      "id": "8a9f2ed5-a99f-4dd9-a45b-f5499f32734c",
+      "name": "Filter & Group Eligible Customers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        0
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": false,
+      "notes": "Menghasilkan satu item per customer yang belum memiliki status PENDING_APPROVAL, APPROVED, atau SENT dalam FY yang sama. Semua invoice customer digabung dalam invoice_details."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Main Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Filter Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Filter Context": {
+      "main": [
+        [
+          {
+            "node": "Get Confirmation Letters FY",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Confirmation Letters FY": {
+      "main": [
+        [
+          {
+            "node": "Filter & Group Eligible Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "1iOWNXXh7R0WkzIA",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "fe84bf2a-c591-4210-b023-a4d515663c00",
+  "meta": {
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "eoltd0QIX8XucJig",
+  "tags": []
+}

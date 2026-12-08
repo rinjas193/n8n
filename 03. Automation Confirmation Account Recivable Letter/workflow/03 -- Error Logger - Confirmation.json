@@ -1,0 +1,147 @@
+{
+  "name": "03 -- Error Logger - Confirmation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "59d9af4d-ec2c-4ca0-a91b-18a2511d51ce",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $json ?? {};\nconst execution = payload.execution ?? {};\nconst workflow = payload.workflow ?? {};\nconst err = payload.error ?? {};\n\nconst executionId = execution.id != null ? String(execution.id) : null;\nconst workflowName = workflow.name ?? execution.workflowName ?? 'UNKNOWN_WORKFLOW';\nconst nodeName =\n  err.node?.name ??\n  err.nodeName ??\n  execution.lastNodeExecuted ??\n  payload.lastNodeExecuted ??\n  null;\n\nconst errorMessage = String(\n  err.message ??\n  payload.message ??\n  'Unknown workflow error'\n);\n\nconst errorType = String(\n  err.name ??\n  err.type ??\n  err.description ??\n  'WorkflowError'\n).slice(0, 100);\n\n// Ambil konteks dari data eksekusi jika tersedia.\n// Error Trigger tidak selalu menyertakan seluruh item input.\nlet customerCode = null;\nlet sourceFile = null;\n\nconst serialized = JSON.stringify(payload);\nconst findFirst = (key) => {\n  const re = new RegExp('\"' + key + '\"\\\\s*:\\\\s*\"([^\"]+)\"');\n  const match = serialized.match(re);\n  return match ? match[1] : null;\n};\n\ncustomerCode = findFirst('customer_code');\nsourceFile = findFirst('source_file') ?? findFirst('drive_file_name') ?? findFirst('file_name');\n\nconst detail = {\n  workflow_id: workflow.id ?? execution.workflowId ?? null,\n  workflow_name: workflowName,\n  execution_url: execution.url ?? null,\n  error_name: err.name ?? null,\n  error_description: err.description ?? null,\n  error_stack: err.stack ?? null,\n  last_node_executed: execution.lastNodeExecuted ?? null,\n  trigger_payload: payload\n};\n\nreturn [{\n  json: {\n    workflow_name: String(workflowName).slice(0, 255),\n    execution_id: executionId,\n    node_name: nodeName ? String(nodeName).slice(0, 255) : null,\n    error_type: errorType,\n    error_message: errorMessage,\n    error_detail: detail,\n    customer_code: customerCode ? String(customerCode).slice(0, 50) : null,\n    source_file: sourceFile ? String(sourceFile).slice(0, 255) : null,\n    status: 'OPEN'\n  }\n}];"
+      },
+      "id": "1b224387-e91e-4408-85d6-bc6e59433a63",
+      "name": "Prepare Error Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]/rest/v1/workflow_error_logs_confirmation",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "id": "bb562c36-5d95-47b3-a281-863b35998e03",
+      "name": "Insert Error Log to Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Insert To Table"
+    },
+    {
+      "parameters": {
+        "sendTo": "[YOUR EMAIL ADDRESS]",
+        "subject": "={{ '🚨 ERROR ALERT - ' + ($('Prepare Error Log').first().json.workflow_name || 'n8n Workflow') + ' - ' + ($('Prepare Error Log').first().json.error_type || 'Workflow Error') }}",
+        "message": "={{\n(() => {\n  const d = $('Prepare Error Log').first().json;\n  const detail = d.error_detail || {};\n  const esc = (v) => String(v ?? '-')\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;')\n    .replace(/'/g, '&#39;');\n\n  const executionUrl = detail.execution_url;\n\n  return `\n  <div style=\"margin:0;padding:30px 12px;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#263238;\">\n    <div style=\"max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;\">\n\n      <div style=\"background:#b91c1c;padding:24px 28px;color:#ffffff;\">\n        <div style=\"font-size:12px;letter-spacing:1.5px;font-weight:bold;color:#fecaca;\">\n          AUTOMATED WORKFLOW MONITORING\n        </div>\n        <h1 style=\"font-size:23px;margin:10px 0 5px;\">&#9888; Workflow Error Detected</h1>\n        <p style=\"font-size:13px;margin:0;color:#fee2e2;\">\n          Sistem mendeteksi kegagalan pada proses workflow n8n.\n        </p>\n      </div>\n\n      <div style=\"padding:26px 28px;\">\n        <p style=\"font-size:14px;line-height:1.7;margin:0 0 20px;\">\n          Halo Administrator,<br>\n          Terjadi kesalahan saat workflow dijalankan. Berikut detail kejadian yang perlu diperiksa.\n        </p>\n\n        <h3 style=\"font-size:15px;color:#374151;margin:0 0 12px;\">\n          INFORMASI WORKFLOW\n        </h3>\n\n        <table style=\"width:100%;border-collapse:collapse;font-size:13px;\">\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;width:36%;border:1px solid #e5e7eb;color:#6b7280;\">Workflow</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;font-weight:bold;\">${esc(d.workflow_name)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Node Error</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">${esc(d.node_name)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Execution ID</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">${esc(d.execution_id)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Error Type</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">${esc(d.error_type)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Customer Code</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">${esc(d.customer_code)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Source File</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">${esc(d.source_file)}</td>\n          </tr>\n          <tr>\n            <td style=\"padding:10px;background:#f9fafb;border:1px solid #e5e7eb;color:#6b7280;\">Log Status</td>\n            <td style=\"padding:10px;border:1px solid #e5e7eb;\">\n              <span style=\"background:#fee2e2;color:#b91c1c;padding:4px 10px;border-radius:12px;font-weight:bold;\">${esc(d.status || 'OPEN')}</span>\n            </td>\n          </tr>\n        </table>\n\n        <h3 style=\"font-size:15px;color:#374151;margin:24px 0 12px;\">\n          DETAIL KESALAHAN\n        </h3>\n\n        <div style=\"padding:16px;background:#fff1f2;border-left:4px solid #dc2626;border-radius:4px;\">\n          <p style=\"font-size:13px;font-weight:bold;color:#991b1b;margin:0 0 8px;\">Error Message</p>\n          <p style=\"font-size:13px;line-height:1.6;color:#7f1d1d;margin:0;white-space:pre-wrap;word-break:break-word;\">${esc(d.error_message)}</p>\n        </div>\n\n        ${executionUrl ? `\n        <div style=\"text-align:center;margin:26px 0;\">\n          <a href=\"${esc(executionUrl)}\"\n             style=\"display:inline-block;padding:12px 24px;background:#b91c1c;color:#ffffff;text-decoration:none;border-radius:6px;font-size:13px;font-weight:bold;\">\n            BUKA DETAIL EXECUTION\n          </a>\n        </div>` : ''}\n\n        <div style=\"margin-top:24px;padding:14px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;\">\n          <p style=\"font-size:12px;line-height:1.6;color:#4b5563;margin:0;\">\n            <strong>Tindakan yang disarankan:</strong><br>\n            1. Periksa node yang mengalami error.<br>\n            2. Periksa data input dan konfigurasi integrasi.<br>\n            3. Lakukan perbaikan sebelum menjalankan ulang workflow.\n          </p>\n        </div>\n      </div>\n\n      <div style=\"padding:17px 28px;background:#f9fafb;border-top:1px solid #e5e7eb;text-align:center;\">\n        <p style=\"font-size:11px;color:#6b7280;margin:0;\">\n          Email ini dikirim otomatis oleh n8n Workflow Error Monitoring.<br>\n          Mohon tidak membalas email ini.\n        </p>\n      </div>\n    </div>\n  </div>`;\n})()\n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        544,
+        0
+      ],
+      "id": "e872e43d-bcfe-4af3-b5f9-7c6260f846e6",
+      "name": "Send a message",
+      "webhookId": "129be28a-abc9-43a7-b56a-b12a317fd052",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "PfiH4QjFPQBQlwtJ",
+          "name": "Gmail account 217"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Error Log": {
+      "main": [
+        [
+          {
+            "node": "Insert Error Log to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Error Log to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "e7b15059-fe89-46a9-93c7-c41c59081117",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "1iOWNXXh7R0WkzIA",
+  "tags": []
+}

@@ -1,0 +1,323 @@
+{
+  "name": "04  -- Master Import data XLSX to Supabase",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * DAILY SCHEDULE & REPORTING PERIOD CONTROLLER\n * ============================================================\n *\n * Fungsi utama:\n * 1. Mengatur tanggal eksekusi workflow.\n * 2. Membatasi eksekusi pada tanggal tertentu (opsional).\n * 3. Menggunakan zona waktu Asia/Jakarta.\n * 4. Menghitung akhir periode kuartal sebelumnya.\n * 5. Mengirimkan informasi tanggal dan Google Drive Folder ID\n *    ke node berikutnya.\n *\n * Jadwal workflow:\n * Setiap hari pukul 06:00 WIB.\n *\n * ============================================================\n */\n\n\n// ============================================================\n// 1. PENGATURAN TANGGAL EKSEKUSI\n// ============================================================\n\n// Kosongkan string ('') agar workflow berjalan setiap hari.\n//\n// Jika ingin menjalankan workflow hanya pada tanggal tertentu,\n// isi dengan format YYYY-MM-DD.\n//\n// Contoh:\n// const TARGET_DATE = '2026-11-15';\n\nconst TARGET_DATE = '';\n\n\n// ============================================================\n// 2. MENGAMBIL WAKTU SAAT INI\n// ============================================================\n\n// Menggunakan zona waktu Jakarta (WIB / UTC+7).\n//\n// Tujuannya agar perhitungan tanggal mengikuti waktu Indonesia,\n// bukan berdasarkan zona waktu server VPS.\n\nconst now = $now.setZone('Asia/Jakarta');\n\n\n// ============================================================\n// 3. MENGAMBIL TANGGAL HARI INI\n// ============================================================\n\n// Mengubah tanggal saat ini menjadi format YYYY-MM-DD.\n//\n// Contoh:\n// 11 November 2026 -> 2026-11-11\n\nconst today = now.toFormat('yyyy-LL-dd');\n\n\n// ============================================================\n// 4. VALIDASI TANGGAL EKSEKUSI\n// ============================================================\n\n// Jika TARGET_DATE diisi, workflow hanya berjalan\n// apabila tanggal hari ini sama dengan TARGET_DATE.\n//\n// Jika tidak cocok, kembalikan array kosong ([]).\n//\n// Jika TARGET_DATE kosong, workflow berjalan setiap hari.\n\nif (TARGET_DATE && today !== TARGET_DATE) {\n  return [];\n}\n\n\n// ============================================================\n// 5. MENGHITUNG PERIODE LAPORAN\n// ============================================================\n\n// Mengambil tanggal akhir kuartal sebelumnya.\n//\n// startOf('quarter') : Hari pertama kuartal berjalan.\n// minus({ days: 1 }) : Mundur satu hari.\n//\n// Contoh:\n//\n// Eksekusi Oktober 2026 - Desember 2026:\n// Quarter berjalan = Q4 2026\n// Period End        = 2026-09-30\n//\n// Eksekusi Januari 2027 - Maret 2027:\n// Quarter berjalan = Q1 2027\n// Period End        = 2026-12-31\n\nconst periodEnd = now\n  .startOf('quarter')\n  .minus({ days: 1 })\n  .toFormat('yyyy-LL-dd');\n\n\n// ============================================================\n// 6. OUTPUT DATA KE NODE BERIKUTNYA\n// ============================================================\n\n// Mengirimkan tiga informasi:\n//\n// run_date  : Tanggal eksekusi workflow.\n// period_end: Akhir periode laporan kuartal sebelumnya.\n// folder_id : ID folder Google Drive sumber data.\n//\n// Data ini dapat digunakan oleh node berikutnya untuk:\n// - Mencari file Excel di Google Drive.\n// - Mengambil data AR Aging.\n// - Menentukan periode laporan.\n// - Memproses dan mengirimkan data ke Supabase.\n\nreturn [\n  {\n    json: {\n      run_date: today,\n      period_end: periodEnd,\n      folder_id: '1_cKI0CymxVSuycO5A-7sc30McywqNjP7'\n    }\n  }\n];"
+      },
+      "id": "4f5e60a6-5d8a-42a8-a452-1b216a877bf7",
+      "name": "Set Run Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -976,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/drive/v3/files",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "('FOLDER_ID_1' in parents or 'FOLDER_ID_2' in parents or 'FOLDER_ID_3' in parents) and trashed = false and mimeType != 'application/vnd.google-apps.folder'"
+            },
+            {
+              "name": "fields",
+              "value": "files(id,name,mimeType,modifiedTime,md5Checksum)"
+            },
+            {
+              "name": "pageSize",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2e563ac1-9a9c-4cac-99a6-ddf8c4284de4",
+      "name": "Google Drive - List Excel Files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -752,
+        128
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * GOOGLE DRIVE - EXCEL FILE FILTER\n * ============================================================\n *\n * Fungsi utama:\n * 1. Mengambil daftar file dari Google Drive.\n * 2. Menggabungkan daftar file dari seluruh input.\n * 3. Memfilter hanya file dengan ekstensi .xlsx.\n * 4. Mengambil informasi penting setiap file.\n * 5. Mengirimkan hasilnya ke node berikutnya.\n *\n * Output:\n * - drive_file_id\n * - drive_file_name\n * - modified_time\n *\n * ============================================================\n */\n\n\n// ============================================================\n// 1. MENGAMBIL SELURUH DATA FILE\n// ============================================================\n\n// Mengambil seluruh input dari node sebelumnya.\n//\n// Setiap input diharapkan memiliki struktur:\n// {\n//   \"files\": [\n//     { \"id\": \"...\", \"name\": \"...\", \"modifiedTime\": \"...\" }\n//   ]\n// }\n//\n// flatMap digunakan untuk menggabungkan seluruh array files\n// menjadi satu daftar file.\n\nconst files = $input.all().flatMap(item =>\n  item.json.files || []\n);\n\n\n// ============================================================\n// 2. MEMFILTER FILE EXCEL\n// ============================================================\n\n// Hanya mengambil file dengan ekstensi .xlsx.\n//\n// Penjelasan:\n// /\\.xlsx$/i\n//\n// \\.    = Mencari karakter titik (.)\n// xlsx  = Mencari teks xlsx\n// $     = Harus berada di akhir nama file\n// i     = Tidak membedakan huruf besar dan kecil\n//\n// Contoh yang diterima:\n// - AR_Aging.xlsx\n// - Master_Email.xlsx\n// - Report_2026.XLSX\n//\n// File seperti PDF, CSV, DOCX tidak akan diproses.\n\nconst excelFiles = files.filter(file =>\n  /\\.xlsx$/i.test(file.name || '')\n);\n\n\n// ============================================================\n// 3. MENGAMBIL INFORMASI FILE\n// ============================================================\n\n// Mengubah setiap file Excel menjadi objek JSON\n// dengan tiga informasi utama.\n//\n// drive_file_id   : ID unik file Google Drive.\n// drive_file_name : Nama file Excel.\n// modified_time   : Waktu terakhir file diubah.\n//\n// Jika modifiedTime tidak tersedia,\n// nilainya akan diisi null.\n\nconst output = excelFiles.map(file => ({\n\n  json: {\n\n    drive_file_id: file.id,\n\n    drive_file_name: file.name,\n\n    modified_time: file.modifiedTime || null\n\n  }\n\n}));\n\n\n// ============================================================\n// 4. MENGIRIMKAN OUTPUT KE NODE BERIKUTNYA\n// ============================================================\n\n// Mengembalikan daftar file Excel yang sudah difilter.\n// Setiap file menjadi satu item terpisah di n8n.\n\nreturn output;"
+      },
+      "id": "fa839e37-ec97-4c77-8eeb-ef0c6e50488e",
+      "name": "Split Excel Files",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        128
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "6906120f-79c8-4f13-82d3-6d0947ada675",
+      "name": "Process One File at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -288,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/drive/v3/files/{{$json.drive_file_id}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "alt",
+              "value": "media"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9c09159b-3160-4a80-8195-86344a2419c7",
+      "name": "Download Excel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -64,
+        144
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "headerRow": false
+        }
+      },
+      "id": "bae83b19-b4a6-4e97-92c1-8feaa50fb096",
+      "name": "Extract Excel Rows",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        160,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * EXCEL DATA PROCESSOR - FINAL VERSION\n * ============================================================\n * FILE:\n * 1. AR_Aging_2026.xlsx\n * 2. Master_Email_Pengirim.xlsx\n * 3. Master_Email_Penerima.xlsx\n *\n * INPUT:\n * Extract Excel Rows\n * { \"row\": [\"kolom A\", \"kolom B\", ...] }\n *\n * METADATA:\n * Process One File at a Time\n *\n * MODE:\n * Run Once for All Items\n * ============================================================\n */\n\n// ============================================================\n// 1. METADATA FILE\n// ============================================================\n\nconst fileData = $('Process One File at a Time').first().json;\n\nconst fileName = String(\n  fileData.drive_file_name || ''\n).trim();\n\nconst fileId = fileData.drive_file_id || null;\n\nlet type = '';\n\nif (fileName === 'AR_Aging_2026.xlsx') {\n  type = 'ar';\n} else if (fileName === 'Master_Email_Pengirim.xlsx') {\n  type = 'sender';\n} else if (fileName === 'Master_Email_Penerima.xlsx') {\n  type = 'recipient';\n}\n\nif (!type) {\n  throw new Error(`Nama file tidak dikenali: ${fileName}`);\n}\n\n// ============================================================\n// 2. MEMBACA DATA EXCEL\n// ============================================================\n\nconst inputRows = $input.all()\n  .map(item => Array.isArray(item.json.row) ? item.json.row : [])\n  .filter(row =>\n    row.some(value =>\n      value !== null &&\n      value !== undefined &&\n      String(value).trim() !== ''\n    )\n  );\n\nif (inputRows.length === 0) {\n  throw new Error(`Tidak ada data Excel: ${fileName}`);\n}\n\n// ============================================================\n// 3. NORMALISASI HEADER\n// ============================================================\n\nconst norm = value =>\n  String(value ?? '')\n    .replace(/^\\uFEFF/, '')\n    .toLowerCase()\n    .trim()\n    .replace(/[^a-z0-9]/g, '');\n\nconst headerMatches = {\n  ar: [\n    ['customercode', 'kodecustomer'],\n    ['invoiceno', 'invoicenumber', 'nomorfaktur'],\n    ['outstandingamount', 'outstanding']\n  ],\n\n  sender: [\n    ['displayname', 'name', 'namapengirim'],\n    ['email', 'emailpengirim'],\n    ['role', 'jabatan']\n  ],\n\n  recipient: [\n    ['customercode', 'kodecustomer'],\n    ['recipientname', 'namapenerima'],\n    ['email', 'emailpenerima']\n  ]\n};\n\n// ============================================================\n// 4. DETEKSI HEADER\n// ============================================================\n\nlet headerIndex = -1;\n\nfor (let i = 0; i < inputRows.length; i++) {\n\n  const headers = inputRows[i].map(norm);\n\n  const matched = headerMatches[type].every(aliasGroup =>\n    aliasGroup.some(alias => headers.includes(alias))\n  );\n\n  if (matched) {\n    headerIndex = i;\n    break;\n  }\n}\n\nif (headerIndex === -1) {\n  throw new Error(\n    `Header tidak ditemukan pada file ${fileName}`\n  );\n}\n\n// ============================================================\n// 5. ARRAY MENJADI OBJECT\n// ============================================================\n\nconst headers = inputRows[headerIndex].map(value =>\n  String(value ?? '').replace(/^\\uFEFF/, '').trim()\n);\n\nconst records = [];\n\nfor (const row of inputRows.slice(headerIndex + 1)) {\n\n  const record = {};\n\n  headers.forEach((header, index) => {\n    if (header) {\n      record[header] = row[index] ?? null;\n    }\n  });\n\n  const hasData = Object.values(record).some(value =>\n    value !== null &&\n    value !== undefined &&\n    String(value).trim() !== ''\n  );\n\n  if (hasData) {\n    records.push(record);\n  }\n}\n\n// ============================================================\n// 6. FUNGSI PEMBANTU\n// ============================================================\n\nconst pick = (record, aliases) => {\n\n  const wanted = aliases.map(norm);\n\n  const foundKey = Object.keys(record).find(key =>\n    wanted.includes(norm(key))\n  );\n\n  return foundKey === undefined\n    ? undefined\n    : record[foundKey];\n};\n\nconst cleanString = value =>\n  String(value ?? '').trim();\n\nconst cleanEmail = value =>\n  cleanString(value).toLowerCase();\n\n// ============================================================\n// 7. KONVERSI TANGGAL EXCEL\n// ============================================================\n\nconst excelDate = value => {\n\n  if (\n    value === null ||\n    value === undefined ||\n    String(value).trim() === ''\n  ) {\n    return null;\n  }\n\n  if (\n    typeof value === 'number' ||\n    /^\\d+(\\.\\d+)?$/.test(String(value).trim())\n  ) {\n\n    const serial = Number(value);\n\n    if (serial > 20000 && serial < 80000) {\n\n      const date = new Date(\n        Date.UTC(1899, 11, 30) +\n        Math.floor(serial) * 86400000\n      );\n\n      return date.toISOString().slice(0, 10);\n    }\n  }\n\n  const str = String(value).trim();\n\n  if (/^\\d{4}-\\d{2}-\\d{2}/.test(str)) {\n    return str.slice(0, 10);\n  }\n\n  const match = str.match(\n    /^(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](\\d{4})$/\n  );\n\n  if (match) {\n    return (\n      `${match[3]}-` +\n      `${match[2].padStart(2, '0')}-` +\n      `${match[1].padStart(2, '0')}`\n    );\n  }\n\n  return str;\n};\n\n// ============================================================\n// 8. KONVERSI NOMINAL\n// ============================================================\n\nconst money = value => {\n\n  if (typeof value === 'number') {\n    return value;\n  }\n\n  let str = String(value ?? '')\n    .trim()\n    .replace(/\\s/g, '');\n\n  if (!str) {\n    return NaN;\n  }\n\n  if (str.includes(',') && str.includes('.')) {\n\n    if (str.lastIndexOf(',') > str.lastIndexOf('.')) {\n      str = str.replace(/\\./g, '').replace(',', '.');\n    } else {\n      str = str.replace(/,/g, '');\n    }\n\n  } else if (str.includes(',')) {\n    str = str.replace(',', '.');\n  }\n\n  return Number(str);\n};\n\n// ============================================================\n// 9. PERIODE AR AGING\n// Menggunakan kuartal terakhir yang sudah ditutup\n// ============================================================\n\nconst now = $now.setZone('Asia/Jakarta');\n\nconst periodEnd = now\n  .startOf('quarter')\n  .minus({ days: 1 })\n  .toFormat('yyyy-LL-dd');\n\n// ============================================================\n// 10. PROSES DATA\n// ============================================================\n\nconst output = [];\n\nfor (const record of records) {\n\n  // ==========================================================\n  // A. AR AGING\n  // ==========================================================\n\n  if (type === 'ar') {\n\n    const payload = {\n\n      customer_code: cleanString(\n        pick(record, ['customercode', 'kodecustomer'])\n      ),\n\n      customer_name: cleanString(\n        pick(record, ['customername', 'namacustomer'])\n      ),\n\n      customer_address:\n        pick(record, [\n          'customeraddress',\n          'customeradress',\n          'alamatcustomer'\n        ]) ?? null,\n\n      posting_date: excelDate(\n        pick(record, ['postingdate', 'tanggalposting'])\n      ),\n\n      due_date: excelDate(\n        pick(record, ['duedate', 'tanggaldue'])\n      ),\n\n      period_end: periodEnd,\n\n      currency: cleanString(\n        pick(record, ['currency', 'matauang']) || 'IDR'\n      ).toUpperCase(),\n\n      outstanding_amount: money(\n        pick(record, ['outstandingamount', 'outstanding'])\n      ),\n\n      invoice_no: cleanString(\n        pick(record, [\n          'invoiceno',\n          'invoicenumber',\n          'nomorfaktur'\n        ])\n      ),\n\n      source_system: 'GOOGLE_DRIVE_XLSX'\n    };\n\n    if (\n      !payload.customer_code ||\n      !payload.customer_name ||\n      !payload.invoice_no ||\n      !Number.isFinite(payload.outstanding_amount)\n    ) {\n      throw new Error(\n        'Baris AR Aging tidak valid: ' +\n        JSON.stringify(record)\n      );\n    }\n\n    output.push({\n      json: {\n        _table: 'ar_aging',\n        _conflict:\n          'customer_code,period_end,currency,invoice_no',\n        _payload: payload,\n        _source_type: type,\n        _source_file: fileName,\n        _source_file_id: fileId\n      }\n    });\n  }\n\n  // ==========================================================\n  // B. MASTER EMAIL PENGIRIM\n  //\n  // HEADER AKTUAL:\n  // No. | Display Name | email | role\n  //\n  // EMAIL SAMA DENGAN NAMA BERBEDA:\n  // TETAP DISIMPAN\n  // ==========================================================\n\n  else if (type === 'sender') {\n\n    const displayName = cleanString(\n      pick(record, [\n        'displayname',\n        'name',\n        'namapengirim'\n      ])\n    );\n\n    const email = cleanEmail(\n      pick(record, ['email', 'emailpengirim'])\n    );\n\n    let role = cleanString(\n      pick(record, ['role', 'jabatan'])\n    ).toLowerCase();\n\n    // Normalisasi role lama\n    if (role === 'finance_manager') {\n      role = 'group_leader';\n    }\n\n    // Lewati baris kosong\n    if (!displayName || !email || !role) {\n      continue;\n    }\n\n    // Validasi role\n    const allowedRoles = [\n      'finance_staff',\n      'group_leader',\n      'section_manager'\n    ];\n\n    if (!allowedRoles.includes(role)) {\n      throw new Error(\n        `Role tidak dikenal: ${role}. ` +\n        `Nama: ${displayName}`\n      );\n    }\n\n    const payload = {\n      display_name: displayName,\n      email: email,\n      role: role,\n      is_active: true\n    };\n\n    output.push({\n      json: {\n        _table: 'master_email_pengirim',\n        _conflict: 'display_name,email',\n        _payload: payload,\n        _source_type: type,\n        _source_file: fileName,\n        _source_file_id: fileId\n      }\n    });\n  }\n\n  // ==========================================================\n  // C. MASTER EMAIL PENERIMA\n  // Mendukung email dipisahkan koma atau titik koma\n  // ==========================================================\n\n  else if (type === 'recipient') {\n\n    const emails = cleanString(\n      pick(record, ['email', 'emailpenerima'])\n    )\n      .split(/[;,]/)\n      .map(email => email.trim().toLowerCase())\n      .filter(Boolean);\n\n    const customerCode = cleanString(\n      pick(record, ['customercode', 'kodecustomer'])\n    );\n\n    if (!customerCode || emails.length === 0) {\n      continue;\n    }\n\n    for (const email of emails) {\n\n      const payload = {\n\n        customer_code: customerCode,\n\n        customer_name:\n          pick(record, [\n            'customername',\n            'namacustomer'\n          ]) ?? null,\n\n        recipient_name:\n          pick(record, [\n            'recipientname',\n            'namapenerima'\n          ]) ?? null,\n\n        email: email,\n\n        is_active: true\n      };\n\n      output.push({\n        json: {\n          _table: 'master_email_penerima',\n          _conflict: 'customer_code,email',\n          _payload: payload,\n          _source_type: type,\n          _source_file: fileName,\n          _source_file_id: fileId\n        }\n      });\n    }\n  }\n}\n\n// ============================================================\n// 11. DEDUPLIKASI\n// ============================================================\n\nconst unique = new Map();\n\nfor (const item of output) {\n\n  const payload = item.json._payload;\n\n  let key = '';\n\n  if (type === 'ar') {\n\n    key = [\n      payload.customer_code,\n      payload.period_end,\n      payload.currency,\n      payload.invoice_no\n    ].join('|');\n\n  } else if (type === 'sender') {\n\n    // Hanya duplikat nama + email yang sama yang dihapus\n    key = [\n      cleanString(payload.display_name).toLowerCase(),\n      cleanEmail(payload.email)\n    ].join('|');\n\n  } else {\n\n    key = [\n      payload.customer_code,\n      cleanEmail(payload.email)\n    ].join('|');\n  }\n\n  const uniqueKey = item.json._table + '|' + key;\n\n  if (!unique.has(uniqueKey)) {\n    unique.set(uniqueKey, item);\n  }\n}\n\n// ============================================================\n// 12. VALIDASI HASIL\n// ============================================================\n\nconst finalOutput = [...unique.values()];\n\nif (finalOutput.length === 0) {\n  throw new Error(\n    `Tidak ada data yang dihasilkan dari ${fileName}. ` +\n    `Jumlah record terbaca: ${records.length}`\n  );\n}\n\nfor (const item of finalOutput) {\n\n  const payload = item.json._payload;\n\n  if (\n    !payload ||\n    typeof payload !== 'object' ||\n    Array.isArray(payload)\n  ) {\n    throw new Error(\n      `Payload tidak valid: ${JSON.stringify(item.json)}`\n    );\n  }\n}\n\n// ============================================================\n// 13. OUTPUT\n// ============================================================\n\nreturn finalOutput;"
+      },
+      "id": "383198e5-099b-4285-9692-974a9af00c1b",
+      "name": "Normalize, Validate & Prepare Upsert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        144
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]/rest/v1/{{ $json._table }}?on_conflict={{ $json._conflict }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates,return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json._payload) }}",
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "id": "f499a35a-8c26-45e5-927a-26dade8d38ab",
+      "name": "Upsert Row to Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        592,
+        144
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1168,
+        128
+      ],
+      "id": "ed47c16c-bd1d-4b81-a8b2-fb121d212255",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Set Run Context": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - List Excel Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - List Excel Files": {
+      "main": [
+        [
+          {
+            "node": "Split Excel Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Excel Files": {
+      "main": [
+        [
+          {
+            "node": "Process One File at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process One File at a Time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Download Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Excel": {
+      "main": [
+        [
+          {
+            "node": "Extract Excel Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Excel Rows": {
+      "main": [
+        [
+          {
+            "node": "Normalize, Validate & Prepare Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize, Validate & Prepare Upsert": {
+      "main": [
+        [
+          {
+            "node": "Upsert Row to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Row to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Process One File at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9650f7a5-34d8-401f-ad1f-0c64050f01ae",
+  "meta": {
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "Tmn6mejKSXAdzJQW",
+  "tags": []
+}
