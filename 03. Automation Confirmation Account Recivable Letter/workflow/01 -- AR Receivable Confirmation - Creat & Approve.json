@@ -1,0 +1,1491 @@
+{
+  "name": "01 -- AR Receivable Confirmation - Creat & Approve",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "\n// =====================================================\n// 1. CONFIGURATION\n// =====================================================\n\n// Pilihan mode:\n// AUTO = Perhitungan otomatis untuk production\n// TEST = Perhitungan manual untuk testing\n\nconst MODE = 'TEST';\n\n// Pengaturan khusus TEST\n// Ubah sesuai periode yang ingin diuji.\n\nconst TEST_QUARTER = 3;\nconst TEST_YEAR = 2026;\n\n\n// =====================================================\n// 2. GET CURRENT DATE\n// =====================================================\n\nconst now = new Date();\n\nconst jakartaDate = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Jakarta',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit'\n}).formatToParts(now);\n\nconst dateInfo = Object.fromEntries(\n  jakartaDate.map(part => [part.type, part.value])\n);\n\nconst year = Number(dateInfo.year);\nconst currentMonth = Number(dateInfo.month) - 1;\n\n\n// =====================================================\n// 3. CALCULATE QUARTER\n// =====================================================\n\nlet quarter;\nlet confirmationYear;\n\nif (MODE === 'TEST') {\n\n  // Menggunakan periode yang ditentukan secara manual.\n  quarter = TEST_QUARTER;\n  confirmationYear = TEST_YEAR;\n\n  // Validasi input testing.\n  if (![1, 2, 3, 4].includes(quarter)) {\n    throw new Error('TEST_QUARTER harus bernilai 1, 2, 3, atau 4.');\n  }\n\n  if (!Number.isInteger(confirmationYear)) {\n    throw new Error('TEST_YEAR harus berupa tahun yang valid.');\n  }\n\n} else if (MODE === 'AUTO') {\n\n  // Menentukan quarter yang sudah selesai.\n  switch (currentMonth) {\n    case 0: // Januari\n      quarter = 4;\n      confirmationYear = year - 1;\n      break;\n\n    case 3: // April\n      quarter = 1;\n      confirmationYear = year;\n      break;\n\n    case 6: // Juli\n      quarter = 2;\n      confirmationYear = year;\n      break;\n\n    case 9: // Oktober\n      quarter = 3;\n      confirmationYear = year;\n      break;\n\n    default:\n      throw new Error(\n        'Mode AUTO hanya boleh dijalankan pada Januari, April, Juli, atau Oktober.'\n      );\n  }\n\n} else {\n  throw new Error(\"MODE harus diisi 'AUTO' atau 'TEST'.\");\n}\n\n\n// =====================================================\n// 4. CALCULATE QUARTER END DATE\n// =====================================================\n\nconst periodEnd = new Date(\n  Date.UTC(confirmationYear, quarter * 3, 0)\n);\n\n\n// =====================================================\n// 5. CONVERT MONTH TO ROMAN NUMERAL\n// =====================================================\n\nconst romanMonths = [\n  'I', 'II', 'III', 'IV',\n  'V', 'VI', 'VII', 'VIII',\n  'IX', 'X', 'XI', 'XII'\n];\n\n// Bulan Romawi mengikuti bulan penerbitan surat.\nconst romanMonth = romanMonths[currentMonth];\n\n\n// =====================================================\n// 6. CALCULATE MONTH END DATE\n// =====================================================\n\nconst monthEnd = new Date(\n  Date.UTC(year, currentMonth + 1, 0)\n);\n\n\n// =====================================================\n// 7. GENERATE RUN ID\n// =====================================================\n\nconst runId = `${confirmationYear}-Q${quarter}-${Date.now()}`;\n\n\n// =====================================================\n// 8. FORMAT DATE\n// =====================================================\n\nconst formatDate = (date) => {\n  return date.toISOString().slice(0, 10);\n};\n\n\n// =====================================================\n// 9. RETURN OUTPUT\n// =====================================================\n\nreturn [\n  {\n    json: {\n      run_id: runId,\n      mode: MODE,\n      quarter: quarter,\n      year: confirmationYear,\n      period_end: formatDate(periodEnd),\n      issue_date: `${dateInfo.year}-${dateInfo.month}-${dateInfo.day}`,\n      deadline_date: formatDate(monthEnd),\n      roman_month: romanMonth\n    }\n  }\n];"
+      },
+      "id": "e5672fd5-a8c3-4e14-ab36-e6659f3aaef7",
+      "name": "Set Quarter Period",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1376,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "period_end",
+              "value": "=eq.{{$json.period_end}}"
+            },
+            {
+              "name": "select",
+              "value": "*"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "241ac431-c7c8-4826-b9f0-6a012c386eaf",
+      "name": "Get AR Aging",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1136,
+        -336
+      ],
+      "notesInFlow": true,
+      "notes": "Mengambil data AR Aging"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// =====================================================\n// 1. GET QUARTER PERIOD CONTEXT\n// =====================================================\n\n// Mengambil data periode laporan dari node\n// bernama \"Set Quarter Period\".\n\nconst ctx = $('Set Quarter Period').first().json;\n\n\n// =====================================================\n// 2. COLLECT ALL INPUT ROWS\n// =====================================================\n\n// Mengambil seluruh data input dari node sebelumnya.\n//\n// Jika json berbentuk array, data akan dipecah menjadi\n// beberapa baris menggunakan flatMap().\n//\n// Jika json berbentuk object, data tetap dipertahankan.\n\nconst rows = items.flatMap(item =>\n  Array.isArray(item.json)\n    ? item.json\n    : [item.json]\n);\n\n\n// =====================================================\n// 3. FILTER OUTSTANDING AMOUNT\n// =====================================================\n\n// Hanya mengambil invoice yang memiliki outstanding amount\n// tidak sama dengan nol.\n//\n// Number() memastikan nilai dikonversi menjadi angka.\n// Jika outstanding_amount kosong atau null, dianggap 0.\n//\n// Invoice dengan outstanding 0 akan dikeluarkan.\n\nconst outstandingRows = rows.filter(row =>\n  Number(row.outstanding_amount || 0) !== 0\n);\n\n\n// =====================================================\n// 4. MERGE PERIOD CONTEXT WITH INVOICE DATA\n// =====================================================\n\n// Menggabungkan data periode laporan (ctx)\n// dengan masing-masing data invoice (row).\n//\n// Spread operator (...) digunakan untuk menggabungkan object.\n//\n// Jika terdapat nama field yang sama, data invoice (row)\n// akan menjadi prioritas karena ditulis setelah ...ctx.\n\nconst result = outstandingRows.map(row => ({\n  json: {\n    ...ctx,\n    ...row\n  }\n}));\n\n\n// =====================================================\n// 5. RETURN OUTPUT\n// =====================================================\n\n// Mengirimkan seluruh invoice yang masih outstanding\n// ke node berikutnya dalam workflow n8n.\n\nreturn result;"
+      },
+      "id": "2cbecd92-9eea-41d2-a754-968583ebc0a8",
+      "name": "Prepare Customers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -928,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "b636bb04-0aeb-4ea4-aa8f-8ea8e2a360ce",
+      "name": "Loop Customers",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -448,
+        -432
+      ]
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/master_email_penerima",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "customer_code",
+              "value": "={{ 'eq.' + $('Loop Customers').item.json.customer_code }}"
+            },
+            {
+              "name": "is_active",
+              "value": "eq.true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "047c3ef6-0edc-4572-a3df-c177177f7945",
+      "name": "Get Customer Recipients",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -416
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": true,
+      "notes": "Mengambil data penerima"
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/master_email_pengirim",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "is_active",
+              "value": "eq.true"
+            },
+            {
+              "name": "select",
+              "value": "email,display_name,role"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7563fb6b-a767-4bcf-96c1-cab2441f0486",
+      "name": "Get Sender Master",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        208,
+        -416
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": true,
+      "notes": "Mengambil data pengirim"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ======================================================\n// BUILD LETTER DATA\n// Menyiapkan seluruh data untuk Confirmation Letter\n// ======================================================\n\n\n// ------------------------------------------------------\n// 1. AMBIL DATA CUSTOMER\n// ------------------------------------------------------\n\nconst customerItems = $('Loop Customers').all();\n\n// Jika tidak ada customer yang lolos filter,\n// akhiri proses tanpa error.\nif (\n  customerItems.length === 0 ||\n  !customerItems[0].json?.customer_code\n) {\n  return [];\n}\n\nconst customer = customerItems[0].json;\n\nconst customerCode = String(\n  customer.customer_code\n).trim();\n\n// ------------------------------------------------------\n// 2. AMBIL NOMOR SURAT\n// ------------------------------------------------------\n\nconst sequenceResponse = $('Generate Letter Number').first().json;\n\n// Ambil nomor surat dari beberapa kemungkinan format response\nconst refNo = String(\n  sequenceResponse.data ||\n  sequenceResponse.body ||\n  sequenceResponse.ref_no ||\n  sequenceResponse.get_next_confirmation_ref ||\n  sequenceResponse.text ||\n  ''\n).trim();\n\nif (!refNo) {\n  throw new Error(\n    'Nomor surat tidak ditemukan. Output Generate Letter Number: ' +\n    JSON.stringify(sequenceResponse)\n  );\n}\n\n// Validasi format nomor surat\nconst refNoPattern =\n  /^\\d{4}\\/FA-CS\\/(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\\/\\d{4}$/;\n\nif (!refNoPattern.test(refNo)) {\n  throw new Error(\n    `Format nomor surat tidak valid: ${refNo}`\n  );\n}\n\n// ------------------------------------------------------\n// 3. AMBIL DATA AR AGING\n// ------------------------------------------------------\n\nconst arRows = $('Get AR Aging')\n  .all()\n  .map(item => item.json);\n\nconst periodEnd = String(\n  customer.period_end || ''\n).trim();\n\nconst currency = String(\n  customer.currency || ''\n).trim();\n\nconst customerName = String(\n  customer.customer_name || ''\n).trim();\n\nif (!periodEnd) {\n  throw new Error('period_end tidak ditemukan pada data customer');\n}\n\n// Filter AR Aging berdasarkan customer, periode, dan currency\nconst matchingAR = arRows.filter(row =>\n  String(row.customer_code || '').trim() === customerCode &&\n  String(row.period_end || '').trim() === periodEnd &&\n  String(row.currency || '').trim() === currency\n);\n\nif (matchingAR.length === 0) {\n  throw new Error(\n    `Data AR Aging tidak ditemukan untuk customer ${customerCode}, periode ${periodEnd}, currency ${currency}`\n  );\n}\n\n\n// ------------------------------------------------------\n// 4. KUMPULKAN DETAIL INVOICE\n// ------------------------------------------------------\n\nlet invoiceDetails = [];\n\nfor (const row of matchingAR) {\n\n  // Jika invoice_details tersedia, gunakan detail tersebut\n  if (Array.isArray(row.invoice_details)) {\n\n    invoiceDetails.push(...row.invoice_details);\n\n  } else {\n\n    // Fallback jika invoice_details tidak tersedia\n    invoiceDetails.push({\n      customer_code: row.customer_code,\n      customer_name: row.customer_name,\n      posting_date: row.posting_date,\n      due_date: row.due_date,\n      outstanding_amount: row.outstanding_amount,\n      currency: row.currency,\n      invoice_no: row.invoice_no\n    });\n\n  }\n}\n\n\n// ------------------------------------------------------\n// 5. HILANGKAN INVOICE DUPLIKAT\n// ------------------------------------------------------\n\n// Identitas invoice berdasarkan invoice_no + posting_date\nconst invoiceMap = new Map();\n\nfor (const invoice of invoiceDetails) {\n\n  const invoiceNo = String(\n    invoice.invoice_no || ''\n  ).trim();\n\n  const postingDate = String(\n    invoice.posting_date || ''\n  ).trim();\n\n  if (!invoiceNo) continue;\n\n  const key = `${invoiceNo}_${postingDate}`;\n\n  if (!invoiceMap.has(key)) {\n    invoiceMap.set(key, invoice);\n  }\n\n}\n\ninvoiceDetails = Array.from(invoiceMap.values());\n\nif (invoiceDetails.length === 0) {\n  throw new Error(\n    `Tidak ada detail invoice untuk customer ${customerCode}`\n  );\n}\n\n\n// ------------------------------------------------------\n// 6. HITUNG TOTAL OUTSTANDING\n// ------------------------------------------------------\n\nconst totalOutstanding = invoiceDetails.reduce(\n  (total, invoice) => {\n    return total + Number(invoice.outstanding_amount || 0);\n  },\n  0\n);\n\nconst totalAmountFormatted = new Intl.NumberFormat(\n  'id-ID',\n  {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2\n  }\n).format(totalOutstanding);\n\n\n// ------------------------------------------------------\n// 7. FORMAT TANGGAL\n// ------------------------------------------------------\n\nfunction formatDate(value) {\n\n  if (!value) return '';\n\n  const date = new Date(value);\n\n  if (isNaN(date.getTime())) {\n    return String(value);\n  }\n\n  return new Intl.DateTimeFormat('id-ID', {\n    day: '2-digit',\n    month: 'long',\n    year: 'numeric',\n    timeZone: 'Asia/Jakarta'\n  }).format(date);\n\n}\n\nconst periodEndFormatted = formatDate(periodEnd);\n\n\n// ------------------------------------------------------\n// 8. FORMAT DETAIL INVOICE UNTUK SURAT\n// ------------------------------------------------------\n\nconst invoiceDetailsText = invoiceDetails\n  .map(invoice => {\n\n    const amount = Number(\n      invoice.outstanding_amount || 0\n    );\n\n    return {\n      customer_code: invoice.customer_code || customerCode,\n      customer_name: invoice.customer_name || customerName,\n      posting_date: invoice.posting_date || '',\n      posting_date_formatted: formatDate(invoice.posting_date),\n      due_date: invoice.due_date || '',\n      due_date_formatted: formatDate(invoice.due_date),\n      outstanding_amount: amount,\n      outstanding_amount_formatted: new Intl.NumberFormat(\n        'id-ID',\n        {\n          minimumFractionDigits: 2,\n          maximumFractionDigits: 2\n        }\n      ).format(amount),\n      currency: invoice.currency || currency,\n      invoice_no: invoice.invoice_no || ''\n    };\n\n  });\n\n\n// ------------------------------------------------------\n// 9. AMBIL EMAIL CUSTOMER\n// ------------------------------------------------------\n\nconst recipientRows = $('Get Customer Recipients')\n  .all()\n  .map(item => item.json);\n\nconst customerRecipients = recipientRows.filter(row =>\n  String(row.customer_code || '').trim() === customerCode\n);\n\nconst customerTo = customerRecipients\n  .map(row => String(row.email || '').trim())\n  .filter(Boolean);\n\nif (customerTo.length === 0) {\n  throw new Error(\n    `Email penerima customer ${customerCode} tidak ditemukan`\n  );\n}\n\n\n// ------------------------------------------------------\n// 10. AMBIL MASTER EMAIL PENGIRIM\n// ------------------------------------------------------\n\nconst senderMaster = $('Get Sender Master')\n  .all()\n  .map(item => item.json);\n\n\n// ------------------------------------------------------\n// 11. STAFF EMAIL UNTUK GOOGLE DOCS\n// ------------------------------------------------------\n\n// Ambil Finance Staff\nconst financeStaff = senderMaster.filter(row =>\n  String(row.role || '').trim() === 'finance_staff'\n);\n\n// Hilangkan baris orang yang sama berdasarkan display_name.\n// Email yang sama milik orang berbeda tetap dipertahankan.\nconst uniqueStaff = new Map();\n\nfor (const row of financeStaff) {\n  const displayName = String(row.display_name || '')\n    .trim()\n    .toLowerCase();\n\n  const email = String(row.email || '').trim();\n\n  if (!displayName || !email) continue;\n\n  if (!uniqueStaff.has(displayName)) {\n    uniqueStaff.set(displayName, email);\n  }\n}\n\n// Hasil hanya email, tanpa nama.\nconst staffEmailsForLetter = Array.from(uniqueStaff.values());\n\n// ------------------------------------------------------\n// 12. EMAIL CC UNTUK PENGIRIMAN\n// ------------------------------------------------------\n\n// Field ini terpisah dari staff_emails_for_letter.\n// Deduplikasi dilakukan hanya untuk daftar CC email.\n\nconst senderCC = [\n  ...new Set(\n    senderMaster\n      .filter(row =>\n        String(row.role || '').trim() === 'finance_staff'\n      )\n      .map(row =>\n        String(row.email || '').trim().toLowerCase()\n      )\n      .filter(Boolean)\n  )\n];\n\n\n// ------------------------------------------------------\n// 13. AMBIL SECTION MANAGER\n// ------------------------------------------------------\n\nconst manager = senderMaster.find(row =>\n  String(row.role || '').trim() === 'section_manager' &&\n  row.active !== false\n);\n\nif (!manager) {\n  throw new Error('Section Manager aktif tidak ditemukan');\n}\n\nconst managerEmail = String(\n  manager.email || ''\n).trim();\n\nconst managerName = String(\n  manager.display_name || ''\n).trim();\n\nif (!managerEmail) {\n  throw new Error('Email Section Manager tidak ditemukan');\n}\n\n\n// ------------------------------------------------------\n// 14. TANGGAL DAN DEADLINE APPROVAL\n// ------------------------------------------------------\n\nconst now = new Date();\n\nconst jakartaDate = new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'Asia/Jakarta',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit'\n}).format(now);\n\nconst currentMonth = Number(\n  new Intl.DateTimeFormat('en-US', {\n    timeZone: 'Asia/Jakarta',\n    month: 'numeric'\n  }).format(now)\n);\n\nconst currentYear = Number(\n  new Intl.DateTimeFormat('en-US', {\n    timeZone: 'Asia/Jakarta',\n    year: 'numeric'\n  }).format(now)\n);\n\n// Deadline approval = hari terakhir bulan berjalan\nconst deadlineDate = new Date(\n  Date.UTC(currentYear, currentMonth, 0)\n);\n\nconst approvalDeadline = [\n  deadlineDate.getUTCFullYear(),\n  String(deadlineDate.getUTCMonth() + 1).padStart(2, '0'),\n  String(deadlineDate.getUTCDate()).padStart(2, '0')\n].join('-');\n\n\n// ------------------------------------------------------\n// ------------------------------------------------------\n// 15. GENERATE APPROVAL TOKEN (UUID v4)\n// ------------------------------------------------------\n\nfunction generateUUIDv4() {\n  const hex = () => {\n    return Math.floor(Math.random() * 16).toString(16);\n  };\n\n  let uuid = '';\n\n  for (let i = 0; i < 36; i++) {\n\n    if ([8, 13, 18, 23].includes(i)) {\n      uuid += '-';\n\n    } else if (i === 14) {\n      uuid += '4';\n\n    } else if (i === 19) {\n      uuid += (8 + Math.floor(Math.random() * 4)).toString(16);\n\n    } else {\n      uuid += hex();\n    }\n  }\n\n  return uuid;\n}\n\nconst approvalToken = generateUUIDv4();\n// ------------------------------------------------------\n// 16. VALIDASI DATA\n// ------------------------------------------------------\n\nif (!customerCode) {\n  throw new Error('Customer Code kosong');\n}\n\nif (!customerName) {\n  throw new Error('Customer Name kosong');\n}\n\nif (!currency) {\n  throw new Error('Currency kosong');\n}\n\nif (totalOutstanding <= 0) {\n  throw new Error('Total outstanding harus lebih besar dari 0');\n}\n\nif (staffEmailsForLetter.length === 0) {\n  throw new Error('Email Finance Staff tidak ditemukan');\n}\n\n\n// ------------------------------------------------------\n// 17. OUTPUT BUILD LETTER DATA\n// ------------------------------------------------------\n\nreturn [\n  {\n    json: {\n\n      // Identitas surat\n      ref_no: refNo,\n      customer_code: customerCode,\n      customer_name: customerName,\n\n      // Periode dan nominal\n      period_end: periodEnd,\n      period_end_formatted: periodEndFormatted,\n      currency: currency,\n      total_outstanding: totalOutstanding,\n      total_amount: totalAmountFormatted,\n\n      // Detail invoice\n      invoice_count: invoiceDetails.length,\n      invoice_details: invoiceDetailsText,\n      invoice_details_data: invoiceDetails,\n\n      // Email customer\n      customer_to: customerTo,\n\n      // Email Finance Staff untuk Google Docs\n      // Duplikat tetap dipertahankan\n      staff_emails_for_letter: staffEmailsForLetter,\n\n      // Email CC khusus pengiriman\n      sender_cc: senderCC,\n\n      // Approval Manager\n      manager_name: managerName,\n      manager_email: managerEmail,\n      approval_token: approvalToken,\n      approval_deadline: approvalDeadline,\n\n      // Tanggal proses\n      created_date: jakartaDate\n\n    }\n  }\n];"
+      },
+      "id": "9e3e0664-b80e-4d6c-8058-14604bc54385",
+      "name": "Build Letter Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        -416
+      ],
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "on_conflict",
+              "value": "customer_code,period_end,currency"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "prefer",
+              "value": "resolution=merge-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\nJSON.stringify((() => {\n  const data = $('Build Letter Data').first().json;\n  const docs = $('Prepare Google Docs Requests').first().json;\n\n  const invoices = Array.isArray(data.invoice_details)\n    ? data.invoice_details\n    : [];\n\n  const firstInvoice = invoices[0] || {};\n\n  function normalizeAmount(value) {\n    if (value === null || value === undefined || value === '') {\n      throw new Error('Amount tidak ditemukan');\n    }\n\n    if (typeof value === 'number') return value;\n\n    let str = String(value).trim().replace(/\\s/g, '');\n\n    if (/^-?\\d{1,3}(\\.\\d{3})+,\\d+$/.test(str)) {\n      str = str.replace(/\\./g, '').replace(',', '.');\n    } else if (/^-?\\d+,\\d+$/.test(str)) {\n      str = str.replace(',', '.');\n    } else if (/^-?\\d{1,3}(,\\d{3})+\\.\\d+$/.test(str)) {\n      str = str.replace(/,/g, '');\n    } else if (/^-?\\d{1,3}(\\.\\d{3})+$/.test(str)) {\n      str = str.replace(/\\./g, '');\n    }\n\n    const result = Number(str);\n\n    if (!Number.isFinite(result)) {\n      throw new Error('Amount tidak valid: ' + value);\n    }\n\n    return result;\n  }\n\n  const amount = normalizeAmount(\n    data.total_outstanding ??\n    data.total_amount ??\n    data.outstanding_amount\n  );\n\n  return {\n    run_id: String($('Set Quarter Period').first().json.run_id),\n    customer_code: data.customer_code,\n    customer_name: data.customer_name,\n    posting_date: firstInvoice.posting_date || data.posting_date || null,\n    due_date: firstInvoice.due_date || data.due_date || null,\n    invoice_no: firstInvoice.invoice_no || data.invoice_no || null,\n    invoice_details: invoices,\n    period_end: data.period_end,\n    currency: data.currency,\n    amount: amount,\n    ref_no: data.ref_no,\n    approval_token: data.approval_token,\n    status: 'PENDING_APPROVAL',\n    docx_url: docs.doc_url,\n    pdf_url: null\n  };\n})())\n}}\n",
+        "options": {}
+      },
+      "id": "77e6b3e2-9e43-4d3e-8a4f-accc6869c4e3",
+      "name": "Save Pending Letter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        832,
+        -192
+      ],
+      "notesInFlow": true,
+      "notes": "Menyimpan draft"
+    },
+    {
+      "parameters": {
+        "path": "ar-confirmation-approval",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "07de444c-63f6-4449-a40e-ba9c3bf777ad",
+      "name": "Approval Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1568,
+        496
+      ],
+      "webhookId": "1264f07b-264a-4782-ae92-a39404f45553"
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "approval_token",
+              "value": "=eq.{{$json.query.token}}"
+            },
+            {
+              "name": "status",
+              "value": "eq.PENDING_APPROVAL"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5ed3f63b-94b7-4979-9ea7-949f3eaf7a2c",
+      "name": "Validate Approval Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1328,
+        496
+      ],
+      "notesInFlow": true,
+      "notes": "Validasi approval token"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$('Approval Webhook').first().json.query.action}}",
+              "rightValue": "approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "5662060a-e3ee-41ca-be07-b1a09bac575a"
+            },
+            {
+              "leftValue": "={{Array.isArray($json) ? $json.length : ($json.id ? 1 : 0)}}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              },
+              "id": "2b04b132-f8b7-4509-9dc5-ebc0e4887fc2"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fe325a42-763f-4499-b5ee-87351a1616d3",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1120,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/master_email_penerima",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "customer_code",
+              "value": "=eq.{{ $('Validate Approval Token').first().json.customer_code }}"
+            },
+            {
+              "name": "is_active",
+              "value": "eq.true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ad259a3e-d74e-4ceb-aa72-4d328d7aa217",
+      "name": "Get Final To",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        256
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": true,
+      "notes": "Ambil data final To"
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/master_email_pengirim",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "is_active",
+              "value": "eq.true"
+            },
+            {
+              "name": "role",
+              "value": "in.(finance_staff,finance_manager)"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7af2198f-cf02-4792-9df9-d71112031b4e",
+      "name": "Get Final CC",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        416,
+        256
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": true,
+      "notes": "Ambil data final CC"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters?approval_token=eq.{{$('Approval Webhook').first().json.query.token}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"status\":\"SENT\",\"sent_at\":\"{{$now.toISO()}}\"}",
+        "options": {}
+      },
+      "id": "fc115882-15bf-4b58-bdfb-403e2e9fdf8e",
+      "name": "Update Status Sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        464
+      ],
+      "notesInFlow": true,
+      "alwaysOutputData": true,
+      "notes": "Update status"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters?approval_token=eq.{{$('Approval Webhook').first().json.query.token}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"status\":\"REJECTED\",\"rejected_at\":\"{{$now.toISO()}}\"}",
+        "options": {}
+      },
+      "id": "bca16e52-5af4-4f4e-9447-9ed942015048",
+      "name": "Update Status Rejected",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -864,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "[YOUR URL DATABASE]/rest/v1/confirmation_letters?approval_token=eq.{{$('Approval Webhook').first().json.query.token}}&status=eq.PENDING_APPROVAL",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"status\":\"APPROVED\",\"approval_by\":\"Section Manager\",\"approved_at\":\"{{$now.toISO()}}\"}",
+        "options": {}
+      },
+      "id": "c224fcd7-c9d6-49d9-a6cf-f13bcf944a01",
+      "name": "Set Status APPROVED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -864,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Build Letter Data').first().json.manager_email }}",
+        "subject": "=Approval Required - AR Confirmation {{$('Build Letter Data').first().json.customer_name}} - {{$('Build Letter Data').first().json.period_end}}",
+        "message": "=<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>AR Confirmation Approval Request</title>\n</head>\n\n<body style=\"\n    font-family: Arial, Helvetica, sans-serif;\n    font-size: 14px;\n    line-height: 1.6;\n    color: #333333;\n\">\n\n    <p>Dear Section Manager,</p>\n\n    <p>\n        Please review the receivable confirmation letter\n        and invoice details provided below.\n    </p>\n\n    <!-- CUSTOMER INFORMATION -->\n\n    <table style=\"\n        border-collapse: collapse;\n        width: 100%;\n        max-width: 650px;\n        margin: 15px 0;\n    \">\n\n        <tr>\n            <td style=\"padding: 7px; width: 150px;\">\n                <strong>Customer</strong>\n            </td>\n            <td style=\"padding: 7px;\">\n                {{ $('Build Letter Data').first().json.customer_name }}\n                ({{ $('Build Letter Data').first().json.customer_code }})\n            </td>\n        </tr>\n\n        <tr>\n            <td style=\"padding: 7px;\">\n                <strong>Reporting Period</strong>\n            </td>\n            <td style=\"padding: 7px;\">\n                {{ $('Build Letter Data').first().json.period_end }}\n            </td>\n        </tr>\n\n        <tr>\n            <td style=\"padding: 7px;\">\n                <strong>Total Outstanding Amount</strong>\n            </td>\n            <td style=\"padding: 7px;\">\n                {{ $('Build Letter Data').first().json.currency }}\n                {{ $('Build Letter Data').first().json.total_amount_formatted }}\n            </td>\n        </tr>\n\n    </table>\n\n    <!-- INVOICE DETAILS -->\n\n    <h3 style=\"font-size: 15px; margin-bottom: 8px;\">\n        Invoice Details\n    </h3>\n\n    <table style=\"\n        border-collapse: collapse;\n        width: 100%;\n        max-width: 850px;\n        margin: 15px 0;\n        font-size: 12px;\n    \">\n\n        <thead>\n            <tr style=\"background-color: #e9ecef;\">\n                <th style=\"border: 1px solid #cccccc; padding: 8px;\">No.</th>\n                <th style=\"border: 1px solid #cccccc; padding: 8px;\">Invoice Number</th>\n                <th style=\"border: 1px solid #cccccc; padding: 8px;\">Posting Date</th>\n                <th style=\"border: 1px solid #cccccc; padding: 8px;\">Due Date</th>\n                <th style=\"border: 1px solid #cccccc; padding: 8px; text-align: right;\">Outstanding Amount</th>\n                <th style=\"border: 1px solid #cccccc; padding: 8px;\">Currency</th>\n            </tr>\n        </thead>\n\n        <tbody>\n            {{\n                (() => {\n                    const data = $('Build Letter Data').first().json;\n\n                    const invoices = Array.isArray(data.invoice_details)\n                        ? data.invoice_details\n                        : [];\n\n                    const formatDate = (value) => {\n                        if (!value) return '-';\n\n                        const match = String(value).match(\n                            /^(\\d{4})-(\\d{2})-(\\d{2})$/\n                        );\n\n                        if (match) {\n                            const [, year, month, day] = match;\n\n                            return new Date(Date.UTC(\n                                Number(year),\n                                Number(month) - 1,\n                                Number(day)\n                            )).toLocaleDateString('en-GB', {\n                                day: '2-digit',\n                                month: 'long',\n                                year: 'numeric',\n                                timeZone: 'UTC'\n                            });\n                        }\n\n                        return value;\n                    };\n\n                    const formatAmount = (value) =>\n                        new Intl.NumberFormat('en-US', {\n                            minimumFractionDigits: 2,\n                            maximumFractionDigits: 2\n                        }).format(Number(value || 0));\n\n                    if (invoices.length === 0) {\n                        return `\n                            <tr>\n                                <td colspan=\"6\"\n                                    style=\"border: 1px solid #cccccc; padding: 8px; text-align: center;\">\n                                    No invoice details available.\n                                </td>\n                            </tr>\n                        `;\n                    }\n\n                    return invoices.map((inv, index) => `\n                        <tr>\n                            <td style=\"border: 1px solid #cccccc; padding: 8px; text-align: center;\">\n                                ${index + 1}\n                            </td>\n\n                            <td style=\"border: 1px solid #cccccc; padding: 8px;\">\n                                ${inv.invoice_no || '-'}\n                            </td>\n\n                            <td style=\"border: 1px solid #cccccc; padding: 8px;\">\n                                ${formatDate(inv.posting_date)}\n                            </td>\n\n                            <td style=\"border: 1px solid #cccccc; padding: 8px;\">\n                                ${formatDate(inv.due_date)}\n                            </td>\n\n                            <td style=\"border: 1px solid #cccccc; padding: 8px; text-align: right;\">\n                                ${formatAmount(inv.outstanding_amount)}\n                            </td>\n\n                            <td style=\"border: 1px solid #cccccc; padding: 8px;\">\n                                ${inv.currency || data.currency || 'IDR'}\n                            </td>\n                        </tr>\n                    `).join('');\n                })()\n            }}\n        </tbody>\n\n    </table>\n\n    <!-- APPROVAL INSTRUCTIONS -->\n\n    <p>\n        Kindly review the attached receivable confirmation letter\n        and invoice details, then select one of the following actions:\n    </p>\n\n    <!-- APPROVE BUTTON -->\n\n    <p>\n        <a\n            href=\"https://n8n.tangguhriyadi.com/webhook/ar-confirmation-approval?token={{ $('Build Letter Data').first().json.approval_token }}&action=approve\"\n            style=\"\n                display: inline-block;\n                background-color: #198754;\n                color: #ffffff;\n                text-decoration: none;\n                padding: 10px 25px;\n                border-radius: 4px;\n                font-weight: bold;\n            \"\n        >\n            APPROVE\n        </a>\n    </p>\n\n    <!-- REJECT BUTTON -->\n\n    <p>\n        <a\n            href=\"https://n8n.tangguhriyadi.com/webhook/ar-confirmation-approval?token={{ $('Build Letter Data').first().json.approval_token }}&action=reject\"\n            style=\"\n                display: inline-block;\n                background-color: #dc3545;\n                color: #ffffff;\n                text-decoration: none;\n                padding: 10px 25px;\n                border-radius: 4px;\n                font-weight: bold;\n            \"\n        >\n            REJECT\n        </a>\n    </p>\n\n    <p>\n        Thank you for your review and approval.\n    </p>\n\n    <p>\n        Best regards,<br>\n        Finance Department\n    </p>\n\n</body>\n</html>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1088,
+        32
+      ],
+      "id": "949076cf-ff9a-4f1e-92cf-3646940bb56d",
+      "name": "Send a message",
+      "webhookId": "3d079773-5144-4614-9e5c-1cfdb0defec2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "PfiH4QjFPQBQlwtJ",
+          "name": "Gmail account 217"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Get Final To').all()\n  .map(item => item.json.email)\n  .filter(email => email)\n  .join(',') }}",
+        "subject": "=Confirmation of Receivable Balance - {{ $('Validate Approval Token').first().json.period_end }}",
+        "message": "= <!DOCTYPE html> <html lang=\"en\"> <head>   <meta charset=\"UTF-8\">   <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">   <title>Account Receivable Balance Confirmation</title> </head>  <body style=\"margin:0;padding:0;background-color:#f4f6f9;font-family:Arial,Helvetica,sans-serif;color:#333333;\">  <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"   style=\"background-color:#f4f6f9;padding:25px 10px;\">   <tr>     <td align=\"center\">        <table width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"         style=\"max-width:600px;width:100%;background-color:#ffffff;border:1px solid #e5e7eb;\">          <!-- HEADER -->         <tr>           <td style=\"padding:25px 30px;background-color:#082b55;color:#ffffff;\">             <h2 style=\"margin:0;font-size:21px;\">PT. Cinta Sejati Tbk</h2>             <p style=\"margin:7px 0 0;font-size:12px;color:#dbeafe;\">               Finance &amp; Accounting Department             </p>           </td>         </tr>          <!-- EMAIL BODY -->         <tr>           <td style=\"padding:30px;font-size:14px;line-height:1.8;\">              <p>               Dear Finance &amp; Accounting Team of               <strong>                 {{ $('Validate Approval Token').first().json.customer_name || 'Customer' }}               </strong>,             </p>              <p>               We would like to request your confirmation of the               outstanding accounts receivable balance as of               <strong>                 {{                   $('Validate Approval Token').first().json.period_end                     ? DateTime.fromISO(                         $('Validate Approval Token').first().json.period_end                       ).setLocale('en-GB').toFormat('d LLLL yyyy')                     : '-'                 }}               </strong>.             </p>              <!-- CUSTOMER INFORMATION -->             <table width=\"100%\" cellpadding=\"8\" cellspacing=\"0\"               style=\"border-collapse:collapse;border:1px solid #dbe2ea;margin:20px 0;\">                <tr style=\"background-color:#eef3f8;\">                 <td colspan=\"2\" style=\"font-weight:bold;color:#082b55;\">                   CUSTOMER INFORMATION                 </td>               </tr>                <tr>                 <td width=\"40%\" style=\"border:1px solid #dbe2ea;\">                   Customer Code                 </td>                 <td style=\"border:1px solid #dbe2ea;font-weight:bold;\">                   {{ $('Validate Approval Token').first().json.customer_code || '-' }}                 </td>               </tr>                <tr>                 <td style=\"border:1px solid #dbe2ea;\">                   Customer Name                 </td>                 <td style=\"border:1px solid #dbe2ea;font-weight:bold;\">                   {{ $('Validate Approval Token').first().json.customer_name || '-' }}                 </td>               </tr>                <tr>                 <td style=\"border:1px solid #dbe2ea;\">                   Confirmation Period                 </td>                 <td style=\"border:1px solid #dbe2ea;\">                   {{                     $('Validate Approval Token').first().json.period_end                       ? DateTime.fromISO(                           $('Validate Approval Token').first().json.period_end                         ).setLocale('en-GB').toFormat('d LLLL yyyy')                       : '-'                   }}                 </td>               </tr>                <tr style=\"background-color:#eef3f8;\">                 <td style=\"border:1px solid #dbe2ea;font-weight:bold;\">                   Total Outstanding                 </td>                 <td style=\"border:1px solid #dbe2ea;font-weight:bold;color:#082b55;\">                   {{ $('Validate Approval Token').first().json.currency || 'IDR' }}                   {{                     Number(                       $('Validate Approval Token').first().json.amount || 0                     ).toLocaleString('en-US', {                       minimumFractionDigits:2,                       maximumFractionDigits:2                     })                   }}                 </td>               </tr>              </table>              <!-- INVOICE DETAILS -->             <p style=\"font-weight:bold;color:#082b55;margin-top:25px;\">               INVOICE DETAILS             </p>              <table width=\"100%\" cellpadding=\"6\" cellspacing=\"0\"               style=\"border-collapse:collapse;font-size:11px;border:1px solid #dbe2ea;\">                <tr style=\"background-color:#082b55;color:#ffffff;\">                 <th style=\"border:1px solid #dbe2ea;\">Invoice No</th>                 <th style=\"border:1px solid #dbe2ea;\">Posting Date</th>                 <th style=\"border:1px solid #dbe2ea;\">Due Date</th>                 <th style=\"border:1px solid #dbe2ea;\">Amount</th>               </tr>                {{                 (() => {                   const invoices =                     $('Validate Approval Token').first().json.invoice_details || [];                    if (!invoices.length) {                     return `                       <tr>                         <td colspan=\"4\"                           style=\"border:1px solid #dbe2ea;text-align:center;\">                           No invoice details available.                         </td>                       </tr>                     `;                   }                    return invoices.map(inv => `                     <tr>                       <td style=\"border:1px solid #dbe2ea;\">                         ${inv.invoice_no || '-'}                       </td>                       <td style=\"border:1px solid #dbe2ea;\">                         ${inv.posting_date || '-'}                       </td>                       <td style=\"border:1px solid #dbe2ea;\">                         ${inv.due_date || '-'}                       </td>                       <td align=\"right\" style=\"border:1px solid #dbe2ea;\">                         ${inv.currency || 'IDR'}                         ${Number(inv.outstanding_amount || 0).toLocaleString('en-US', {                           minimumFractionDigits:2,                           maximumFractionDigits:2                         })}                       </td>                     </tr>                   `).join('');                 })()               }}              </table>              <p>               Please review the attached Account Receivable Balance               Confirmation Letter and confirm the outstanding balance.             </p>              <p>               Kindly send your completed confirmation to the postal               address indicated in the attached document and email               a scanned copy or signed confirmation to our Finance               representatives:             </p>              <!-- FINANCE CONTACTS -->             <ul style=\"padding-left:22px;margin-top:10px;margin-bottom:20px;\">               {{                 $items(\"Ambil Email Finance\")                   .map(item => {                     const email = String(item.json.email || '').trim();                     const safeEmail = email.replace(/[&<>\"']/g, '');                      if (!email) return '';                      return '<li style=\"margin-bottom:5px;\">' +                       '<a href=\"mailto:' + safeEmail + '\" ' +                       'style=\"color:#0756a3;text-decoration:none;\">' +                       safeEmail +                       '</a></li>';                   })                   .filter(Boolean)                   .join('')                   || '<li>Finance contact information is currently unavailable.</li>'               }}             </ul>              <p>               Please note that the attached confirmation letter               has been duly authorized and signed by PT. Cinta Sejati Tbk.             </p>              <p>               We sincerely appreciate your cooperation and assistance.               Thank you for your attention and continued support.             </p>              <p style=\"margin-top:25px;\">Best regards,</p>              <p style=\"margin-bottom:0;\">               <strong>Finance &amp; Accounting Department</strong><br>               <strong>PT. Cinta Sejati Tbk</strong>             </p>            </td>         </tr>          <!-- FOOTER -->         <tr>           <td style=\"padding:18px 30px;background-color:#f0f3f7;border-top:3px solid #d6a33b;font-size:11px;color:#64748b;line-height:1.6;\">              <strong>PT. Cinta Sejati Tbk</strong><br>             Jl. Harmoni No. 123, Kel. Sudirman,             Kec. Kebayoran Baru<br>             Jakarta Selatan 12160, Indonesia<br>             Phone: +62 21 7272 8888<br>             Email: cs@cintasejati.co.id<br>             Website: www.cintasejati.co.id              <p style=\"margin-bottom:0;\">               This is an automatically generated email.               Please do not reply directly to this message.             </p>            </td>         </tr>        </table>      </td>   </tr> </table>  </body> </html>",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          },
+          "ccList": "={{ $('Aggregate CC').first().json.cc }}"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1296,
+        464
+      ],
+      "id": "8e659eb2-7c8c-4975-84cc-ba3d623bcc39",
+      "name": "Send a message1",
+      "webhookId": "499bc020-62f3-4d47-812f-103c16f34e8f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "PfiH4QjFPQBQlwtJ",
+          "name": "Gmail account 217"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "[YOUR URL DATABASE]/rest/v1/master_email_pengirim?select=role,email&role=eq.finance_staff",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "APIKey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -608,
+        496
+      ],
+      "id": "d680ed26-b140-4e71-8c26-b52e3346d008",
+      "name": "Ambil Email Finance",
+      "notesInFlow": true,
+      "notes": "Ambil email finance staff"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL GOOGLE DRIVE]/copy",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { name: 'AR Confirmation - ' + $('Build Letter Data').first().json.customer_code + ' - ' + $('Build Letter Data').first().json.period_end } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        608,
+        -416
+      ],
+      "id": "6b53c27b-abb9-49d3-a0be-c7c1e58e2d58",
+      "name": "Google Drive - Copy Docs Template",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * ============================================================\n * PREPARE GOOGLE DOCS UPDATE\n * ============================================================\n *\n * Tujuan:\n * 1. Mengambil data surat dari Build Letter Data.\n * 2. Mengambil ID Google Docs hasil salinan template.\n * 3. Memvalidasi ID dokumen.\n * 4. Mengambil alamat customer.\n * 5. Memformat nominal outstanding amount.\n * 6. Memformat tanggal surat dan invoice.\n * 7. Membuat daftar rincian invoice.\n * 8. Mengambil email Finance Staff dari Get Sender Master.\n * 9. Membedakan Finance Staff berdasarkan display_name.\n * 10. Mempertahankan email sama jika dimiliki orang berbeda.\n * 11. Mengisi jabatan Section Manager secara tetap.\n * 12. Membuat request Google Docs API.\n *\n * ATURAN EMAIL:\n * - Hanya mengambil role finance_staff.\n * - display_name digunakan sebagai identitas unik.\n * - Email sama milik orang berbeda tetap ditampilkan.\n * - Nama tidak ditampilkan di Google Docs.\n * - sender_cc tidak digunakan untuk placeholder surat.\n *\n * ============================================================\n */\n\n\n// ------------------------------------------------------------\n// 1. MENGAMBIL DATA SURAT\n// ------------------------------------------------------------\n\nconst data = $('Build Letter Data').first().json;\n\n\n// ------------------------------------------------------------\n// 2. MENGAMBIL DATA CUSTOMER\n// ------------------------------------------------------------\n\nconst customerSource = $('Loop Customers').first().json;\n\n\n// ------------------------------------------------------------\n// 3. MENGAMBIL HASIL COPY TEMPLATE GOOGLE DOCS\n// ------------------------------------------------------------\n\nconst copied = $input.first().json;\n\nconst documentId = copied.id;\n\n\n// ------------------------------------------------------------\n// 4. VALIDASI GOOGLE DOCS DOCUMENT ID\n// ------------------------------------------------------------\n\nif (!documentId) {\n  throw new Error(\n    'Google Drive Copy Template tidak mengembalikan file ID. ' +\n    'Periksa Template ID dan output node Copy File.'\n  );\n}\n\n\n// ------------------------------------------------------------\n// 5. MENGAMBIL ALAMAT CUSTOMER\n// ------------------------------------------------------------\n\n// Mengambil alamat dari Build Letter Data terlebih dahulu.\n// Jika tidak tersedia, gunakan data Loop Customers.\n//\n// Beberapa kemungkinan nama field alamat disediakan sebagai\n// fallback. Pastikan salah satunya sesuai dengan kolom Anda.\n\nconst customerAddress = String(\n  data.customer_address ||\n  customerSource.customer_address ||\n  customerSource.billing_address ||\n  customerSource.address ||\n  ''\n).trim();\n\nif (!customerAddress) {\n  throw new Error(\n    'Alamat customer tidak ditemukan. ' +\n    'Periksa nama field alamat pada output Loop Customers.'\n  );\n}\n\n\n// ------------------------------------------------------------\n// 6. MENGAMBIL DATA MASTER EMAIL PENGIRIM\n// ------------------------------------------------------------\n\nconst senderMaster = $('Get Sender Master')\n  .all()\n  .map(item => item.json);\n\n\n// ------------------------------------------------------------\n// 7. FILTER FINANCE STAFF\n// ------------------------------------------------------------\n\nconst financeStaff = senderMaster.filter(item =>\n  String(item.role || '').trim().toLowerCase() === 'finance_staff'\n);\n\n\n// ------------------------------------------------------------\n// 8. MEMBEDAKAN FINANCE STAFF BERDASARKAN DISPLAY NAME\n// ------------------------------------------------------------\n\n// display_name digunakan sebagai identitas unik.\n//\n// Contoh:\n// Rizki  -> rinjasnurulfatkhi@gmail.com\n// Rinjas -> rinjasnurulfatkhi@gmail.com\n// Wulan  -> rinjasnurulfatkhi@gmail.com\n// Restu  -> rinjas.yt@gmail.com\n//\n// Empat orang tetap dihitung sebagai empat orang,\n// meskipun tiga orang menggunakan email yang sama.\n//\n// Jika satu display_name terbaca berulang,\n// hanya satu baris yang digunakan.\n\nconst uniqueStaff = new Map();\n\nfor (const item of financeStaff) {\n\n  const displayName = String(\n    item.display_name || ''\n  ).trim().toLowerCase();\n\n  const email = String(\n    item.email || ''\n  ).trim();\n\n  if (!displayName || !email) {\n    continue;\n  }\n\n  if (!uniqueStaff.has(displayName)) {\n    uniqueStaff.set(displayName, email);\n  }\n\n}\n\n\n// ------------------------------------------------------------\n// 9. MEMBUAT DAFTAR EMAIL UNTUK GOOGLE DOCS\n// ------------------------------------------------------------\n\n// Hanya alamat email yang ditampilkan.\n// Nama tidak dimasukkan ke dalam surat.\n//\n// Email yang sama tetap muncul jika display_name berbeda.\n\nconst staffEmailList = Array.from(\n  uniqueStaff.values()\n);\n\nconst staffEmailsForLetter = staffEmailList.join('; ');\n\n\nif (staffEmailList.length === 0) {\n  throw new Error(\n    'Email Finance Staff tidak ditemukan. ' +\n    'Periksa display_name, email, dan role pada Get Sender Master.'\n  );\n}\n\n\n// ------------------------------------------------------------\n// 10. MEMFORMAT TOTAL OUTSTANDING AMOUNT\n// ------------------------------------------------------------\n\n// Gunakan total_outstanding yang berupa angka.\n// Jika tidak tersedia, gunakan total_amount.\n\nconst amount = Number(\n  data.total_outstanding ??\n  data.total_amount ??\n  0\n);\n\nif (!Number.isFinite(amount)) {\n  throw new Error(\n    'Nilai total outstanding tidak valid.'\n  );\n}\n\nconst amountText = new Intl.NumberFormat('en-US', {\n  minimumFractionDigits: 2,\n  maximumFractionDigits: 2\n}).format(amount);\n\n\n// ------------------------------------------------------------\n// 11. FUNGSI FORMAT TANGGAL\n// ------------------------------------------------------------\n\nconst dateText = (value) => {\n\n  if (!value) {\n    return '';\n  }\n\n  const date = new Date(value);\n\n  if (Number.isNaN(date.getTime())) {\n    return String(value);\n  }\n\n  return date.toLocaleDateString('en-GB', {\n    day: 'numeric',\n    month: 'long',\n    year: 'numeric',\n    timeZone: 'UTC'\n  });\n\n};\n\n\n// ------------------------------------------------------------\n// 12. MENYIAPKAN RINCIAN INVOICE\n// ------------------------------------------------------------\n\nconst invoiceDetails = Array.isArray(data.invoice_details)\n  ? data.invoice_details\n  : [];\n\nconst invoiceLines = invoiceDetails\n  .map((invoice, index) => {\n\n    const invoiceAmount = new Intl.NumberFormat('en-US', {\n      minimumFractionDigits: 2,\n      maximumFractionDigits: 2\n    }).format(\n      Number(invoice.outstanding_amount || 0)\n    );\n\n    return [\n      `${index + 1}. ${invoice.invoice_no || ''}`,\n      invoice.customer_code || data.customer_code || '',\n      invoice.customer_name || data.customer_name || '',\n      dateText(invoice.posting_date),\n      dateText(invoice.due_date),\n      `${invoice.currency || data.currency || 'IDR'} ${invoiceAmount}`\n    ].join(' | ');\n\n  })\n  .join('\\n');\n\n\n// ------------------------------------------------------------\n// 13. MENYIAPKAN DATA PLACEHOLDER\n// ------------------------------------------------------------\n\n// Tanggal surat\nconst issueDate =\n  data.issue_date ||\n  data.created_date ||\n  '';\n\n// Deadline konfirmasi\nconst deadlineDate =\n  data.deadline_date ||\n  data.approval_deadline ||\n  '';\n\n// Nama Section Manager\nconst managerName =\n  data.section_manager_name ||\n  data.manager_name ||\n  '';\n\n\n// ------------------------------------------------------------\n// 14. DAFTAR PLACEHOLDER GOOGLE DOCS\n// ------------------------------------------------------------\n\nconst replacements = {\n\n  // Tanggal dan nomor surat\n  '{{issue_date}}': dateText(issueDate),\n  '{{ref_no}}': String(data.ref_no || ''),\n\n  // Informasi customer\n  '{{customer_name}}': String(data.customer_name || ''),\n  '{{customer_address}}': customerAddress,\n\n  // Informasi nominal\n  '{{currency}}': String(data.currency || 'IDR'),\n  '{{total_amount}}': amountText,\n\n  // Periode dan deadline\n  '{{period_end}}': dateText(data.period_end),\n  '{{deadline_date}}': dateText(deadlineDate),\n\n  // Email Finance Staff\n  // Hanya email, tanpa nama.\n  // Email sama milik orang berbeda tetap dipertahankan.\n  '{{staff_emails}}': staffEmailsForLetter,\n\n  // Informasi Section Manager\n  '{{section_manager_name}}': String(managerName),\n\n  // Jabatan tetap, tidak mengambil dari tabel\n  '{{section_manager_title}}': 'Section Manager',\n\n  // Rincian invoice\n  '{{invoice_details_text}}':\n    invoiceLines || 'No invoice details available.'\n\n};\n\n\n// ------------------------------------------------------------\n// 15. MEMBUAT REQUEST GOOGLE DOCS API\n// ------------------------------------------------------------\n\nconst requests = Object.entries(replacements)\n  .map(([placeholder, replaceText]) => ({\n\n    replaceAllText: {\n      containsText: {\n        text: placeholder,\n        matchCase: true\n      },\n      replaceText: String(replaceText)\n    }\n\n  }));\n\n\n// ------------------------------------------------------------\n// 16. MEMBUAT URL GOOGLE DOCS\n// ------------------------------------------------------------\n\nconst documentUrl =\n  `https://docs.google.com/document/d/${documentId}/edit`;\n\n\n// ------------------------------------------------------------\n// 17. OUTPUT UNTUK NODE GOOGLE DOCS UPDATE\n// ------------------------------------------------------------\n\nreturn [\n  {\n    json: {\n\n      // Identitas dokumen\n      documentId: documentId,\n      doc_url: documentUrl,\n\n      // Pemeriksaan alamat customer\n      customer_address_preview: customerAddress,\n\n      // Pemeriksaan Finance Staff\n      staff_email_count: staffEmailList.length,\n      staff_emails_preview: staffEmailsForLetter,\n\n      // Pemeriksaan jumlah baris master\n      finance_staff_master_rows: financeStaff.length,\n\n      // Pemeriksaan jumlah orang unik\n      finance_staff_unique_people: uniqueStaff.size,\n\n      // Pemeriksaan invoice\n      invoice_count: invoiceDetails.length,\n\n      // Google Docs API requests\n      requests: requests\n\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -416
+      ],
+      "id": "c9376501-a5c1-4149-bfe8-bddede42b5ae",
+      "name": "Prepare Google Docs Requests"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{\n  'https://docs.googleapis.com/v1/documents/' +\n  $('Prepare Google Docs Requests').first().json.documentId +\n  ':batchUpdate'\n}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { requests: $json.requests } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -192,
+        -112
+      ],
+      "id": "2b99b82c-cfeb-4c97-9f24-94b6849ab1f5",
+      "name": "Google Docs - Fill Template",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{\n  (() => {\n    const url = $('Validate Approval Token').first().json.docx_url;\n\n    if (!url) {\n      throw new Error('docx_url tidak ditemukan di Validate Approval Token');\n    }\n\n    const match = url.match(/\\/document\\/d\\/([^/]+)/);\n\n    if (!match) {\n      throw new Error('Format URL Google Docs tidak valid');\n    }\n\n    return 'https://www.googleapis.com/drive/v3/files/' +\n      match[1] +\n      '/export?mimeType=application/pdf';\n  })()\n}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        16,
+        352
+      ],
+      "id": "ec614b0c-8d7a-4754-b465-a6601aea6d4f",
+      "name": "Google Drive - Export PDF",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 3,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        864,
+        448
+      ],
+      "id": "96f9f033-dca6-4319-8b50-0c8d6be6db7e",
+      "name": "Merge",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ccEmails = $input.all()\n  .map(item => String(item.json.email || '').trim())\n  .filter(email => email !== '');\n\nconst uniqueEmails = [...new Set(ccEmails)];\n\nreturn [{\n  json: {\n    cc_emails: uniqueEmails,\n    cc: uniqueEmails.join(',')\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        256
+      ],
+      "id": "a24e038c-e366-4922-83f5-05d0b77f0b64",
+      "name": "Aggregate CC"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nfor (let i = 0; i < items.length; i++) {\n  const binary = items[i].binary || {};\n\n  if (!binary.data) {\n    throw new Error(\n      `PDF Binary tidak ditemukan pada item ${i}. ` +\n      `Binary yang tersedia: ${Object.keys(binary).join(', ') || 'kosong'}`\n    );\n  }\n}\n\nreturn items;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        464
+      ],
+      "id": "62a7860a-a1d6-4789-91b1-2c3c10e3d147",
+      "name": "Check PDF Binary"
+    },
+    {
+      "parameters": {
+        "jsCode": "const emails = $input.all()\n  .map(item => String(item.json.email || '').trim())\n  .filter(Boolean);\n\nconst uniqueEmails = [...new Set(emails)];\n\nconst financeHtml = uniqueEmails\n  .map(email =>\n    `<li><a href=\"mailto:${email}\">${email}</a></li>`\n  )\n  .join('');\n\nreturn [{\n  json: {\n    finance_emails: uniqueEmails,\n    finance_html: financeHtml ||\n      '<li>Finance contact information is currently unavailable.</li>'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -384,
+        496
+      ],
+      "id": "e04b0523-51a8-4b30-a5ba-609eaa88454b",
+      "name": "Aggregate Finance"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "[YOUR URL DATABASE]/rest/v1/rpc/get_next_confirmation_ref",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "[YOUR API KEY]"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer [YOUR API KEY]"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  JSON.stringify({\n    p_year: Number($now.toFormat('yyyy')),\n    p_month: Number($now.toFormat('M'))\n  })\n}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -208,
+        -416
+      ],
+      "id": "f9cb72ce-f0a6-45d7-afbc-35a02dc7ef3e",
+      "name": "Generate Letter Number"
+    },
+    {
+      "parameters": {
+        "url": "={{\n  'https://docs.googleapis.com/v1/documents/' +\n  $('Prepare Google Docs Requests').first().json.documentId\n}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        -112
+      ],
+      "id": "57075ed7-cbd0-4822-8f28-4dc5e1f516d9",
+      "name": "Get Google Docs Structure",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "/**\n * =====================================================\n * PREPARE INVOICE TABLE - REVISED\n * =====================================================\n *\n * ACTION:\n * ADD_ROWS      = Tambahkan baris tabel.\n * DELETE_ROWS   = Hapus baris data berlebih.\n * FILL_INVOICES = Isi data invoice.\n *\n * PENTING:\n * Setelah ADD_ROWS atau DELETE_ROWS, jalankan kembali\n * Get Google Docs Structure sebelum menjalankan kode ini.\n *\n * Header tabel tidak akan dihapus.\n * =====================================================\n */\n\n\n// =====================================================\n// 1. GET DOCUMENT AND LETTER DATA\n// =====================================================\n\nconst doc = $input.first().json;\nconst data = $('Build Letter Data').first().json;\n\nconst documentId = doc.documentId;\nconst content = doc.body?.content || [];\n\nif (!documentId) {\n  throw new Error('documentId tidak ditemukan pada Get Google Docs Structure.');\n}\n\nif (!Array.isArray(content) || content.length === 0) {\n  throw new Error('body.content tidak ditemukan atau kosong.');\n}\n\nconst invoices = Array.isArray(data.invoice_details_data)\n  ? data.invoice_details_data\n  : [];\n\nif (invoices.length === 0) {\n  throw new Error('invoice_details kosong. Proses dihentikan.');\n}\n\n\n// =====================================================\n// 2. HELPER FUNCTIONS\n// =====================================================\n\nfunction getCellText(cell) {\n  return (cell.content || [])\n    .map(item =>\n      (item.paragraph?.elements || [])\n        .map(el => el.textRun?.content || '')\n        .join('')\n    )\n    .join('')\n    .trim()\n    .toLowerCase();\n}\n\n\nfunction formatDate(value) {\n  if (!value) return '-';\n\n  const date = new Date(value);\n\n  if (Number.isNaN(date.getTime())) {\n    throw new Error(`Format tanggal tidak valid: ${value}`);\n  }\n\n  return date.toLocaleDateString('en-GB', {\n    day: '2-digit',\n    month: 'short',\n    year: 'numeric',\n    timeZone: 'UTC'\n  });\n}\n\n\nfunction formatAmount(value, fieldName = 'nominal') {\n  if (\n    value === null ||\n    value === undefined ||\n    value === ''\n  ) {\n    throw new Error(`${fieldName} kosong.`);\n  }\n\n  const amount = Number(value);\n\n  if (!Number.isFinite(amount)) {\n    throw new Error(`${fieldName} tidak valid: ${value}`);\n  }\n\n  return new Intl.NumberFormat('en-US', {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2\n  }).format(amount);\n}\n\n\n// =====================================================\n// 3. FIND INVOICE TABLE\n// =====================================================\n\nconst target = content.find(element => {\n  if (!element.table) return false;\n\n  const rows = element.table.tableRows || [];\n\n  if (rows.length === 0) return false;\n\n  const headers = (rows[0].tableCells || [])\n    .map(getCellText);\n\n  const headerText = headers.join(' ');\n\n  return (\n    element.table.columns === 7 &&\n    headers.length === 7 &&\n    headerText.includes('account') &&\n    headerText.includes('customer name') &&\n    headerText.includes('posting date') &&\n    headerText.includes('due date') &&\n    headerText.includes('invoice no')\n  );\n});\n\nif (!target) {\n  throw new Error(\n    'Tabel invoice 7 kolom tidak ditemukan. ' +\n    'Periksa header pada Google Docs.'\n  );\n}\n\n\n// =====================================================\n// 4. GET TABLE INFORMATION\n// =====================================================\n\nconst tableRows = target.table.tableRows || [];\nconst tableStartIndex = target.startIndex;\n\nconst totalTableRows = tableRows.length;\nconst availableDataRows = totalTableRows - 1;\nconst requiredDataRows = invoices.length;\n\nif (typeof tableStartIndex !== 'number') {\n  throw new Error('Index awal tabel tidak ditemukan.');\n}\n\nif (availableDataRows < 0) {\n  throw new Error('Struktur tabel tidak valid.');\n}\n\n\n// =====================================================\n// 5. ADD ROWS IF TABLE IS NOT ENOUGH\n// =====================================================\n\nif (availableDataRows < requiredDataRows) {\n  const missingRows = requiredDataRows - availableDataRows;\n  const lastRowIndex = totalTableRows - 1;\n\n  const requests = [];\n\n  for (let i = 0; i < missingRows; i++) {\n    requests.push({\n      insertTableRow: {\n        tableCellLocation: {\n          tableStartLocation: {\n            index: tableStartIndex\n          },\n          rowIndex: lastRowIndex + i,\n          columnIndex: 0\n        },\n        insertBelow: true\n      }\n    });\n  }\n\n  return [{\n    json: {\n      documentId,\n      action: 'ADD_ROWS',\n      invoiceCount: requiredDataRows,\n      availableDataRows,\n      missingRows,\n      requests\n    }\n  }];\n}\n\n\n// =====================================================\n// 6. DELETE EXCESS ROWS IF TABLE IS TOO MANY\n// =====================================================\n\nif (availableDataRows > requiredDataRows) {\n  const excessRows = availableDataRows - requiredDataRows;\n  const requests = [];\n\n  for (\n    let rowIndex = totalTableRows - 1;\n    rowIndex > requiredDataRows;\n    rowIndex--\n  ) {\n    requests.push({\n      deleteTableRow: {\n        tableCellLocation: {\n          tableStartLocation: {\n            index: tableStartIndex\n          },\n          rowIndex,\n          columnIndex: 0\n        }\n      }\n    });\n  }\n\n  return [{\n    json: {\n      documentId,\n      action: 'DELETE_ROWS',\n      invoiceCount: requiredDataRows,\n      availableDataRows,\n      excessRows,\n      requests\n    }\n  }];\n}\n\n\n// =====================================================\n// 7. VALIDATE TOTAL OUTSTANDING\n// =====================================================\n\nconst totalAmount =\n  data.total_outstanding ??\n  data.total_amount ??\n  data.outstanding_amount;\n\nconst outstandingText =\n  data.total_amount_formatted ||\n  formatAmount(totalAmount, 'Total outstanding amount');\n\n\n// =====================================================\n// 8. PREPARE INVOICE DATA\n// =====================================================\n\nconst insertRequests = [];\n\nfor (let rowIndex = 0; rowIndex < requiredDataRows; rowIndex++) {\n  const invoice = invoices[rowIndex];\n\n  // Baris 0 adalah header.\n  // Invoice pertama dimulai dari baris 1.\n  const tableRow = tableRows[rowIndex + 1];\n  const cells = tableRow?.tableCells || [];\n\n  if (cells.length !== 7) {\n    throw new Error(\n      `Baris invoice ${rowIndex + 1} tidak memiliki 7 kolom.`\n    );\n  }\n\n  const values = [\n    // Kolom 1: Account\n    invoice.customer_code || data.customer_code || '',\n\n    // Kolom 2: Customer Name\n    invoice.customer_name || data.customer_name || '',\n\n    // Kolom 3: Posting Date\n    formatDate(invoice.posting_date),\n\n    // Kolom 4: Due Date\n    formatDate(invoice.due_date),\n\n    // Kolom 5: Amount in Local Currency\n    formatAmount(\n      invoice.outstanding_amount,\n      `Nominal invoice ${invoice.invoice_no || rowIndex + 1}`\n    ),\n\n    // Kolom 6: Currency\n    invoice.currency || data.currency || 'IDR',\n\n    // Kolom 7: Invoice No\n    invoice.invoice_no || ''\n  ];\n\n\n  // ====================================================\n  // 9. GET INSERT INDEX FOR EACH CELL\n  // ====================================================\n\n  for (let colIndex = 0; colIndex < 7; colIndex++) {\n    const cell = cells[colIndex];\n\n    const elements = (cell.content || [])\n      .flatMap(item => item.paragraph?.elements || []);\n\n    const textElement = elements.find(\n      el => typeof el.startIndex === 'number'\n    );\n\n    if (!textElement) {\n      throw new Error(\n        `startIndex tidak ditemukan pada baris ` +\n        `${rowIndex + 1}, kolom ${colIndex + 1}.`\n      );\n    }\n\n    insertRequests.push({\n      index: textElement.startIndex,\n      text: String(values[colIndex])\n    });\n  }\n}\n\n\n// =====================================================\n// 10. SORT INDEX DESCENDING\n// ====================================================\n\ninsertRequests.sort((a, b) => b.index - a.index);\n\n\n// =====================================================\n// 11. CREATE GOOGLE DOCS INSERT REQUESTS\n// =====================================================\n\nconst requests = insertRequests.map(item => ({\n  insertText: {\n    location: {\n      index: item.index\n    },\n    text: item.text\n  }\n}));\n\n\n// =====================================================\n// 12. REPLACE TOTAL OUTSTANDING PLACEHOLDER\n// =====================================================\n\nrequests.push({\n  replaceAllText: {\n    containsText: {\n      text: '{{outstanding_amount}}',\n      matchCase: true\n    },\n    replaceText: outstandingText\n  }\n});\n\n\n// =====================================================\n// 13. RETURN FINAL REQUESTS\n// =====================================================\n\nreturn [{\n  json: {\n    documentId,\n    action: 'FILL_INVOICES',\n    invoiceCount: requiredDataRows,\n    availableDataRows,\n    filledRows: requiredDataRows,\n    outstandingAmount: outstandingText,\n    requests\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        -112
+      ],
+      "id": "be1aa53d-e01b-4601-8fa3-d50b0aea220a",
+      "name": "Prepare Invoice Table"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://docs.googleapis.com/v1/documents/' + $json.documentId + ':batchUpdate' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { requests: $json.requests } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        624,
+        -192
+      ],
+      "id": "615f2aca-e9f9-4f4b-b608-5eb82891c0f9",
+      "name": "Google Docs - Update Invoice Table",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://docs.googleapis.com/v1/documents/' + $('Validate Approval Token').first().json.docx_url.split('/d/')[1].split('/')[0] }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -608,
+        288
+      ],
+      "id": "a4f93d23-5110-4998-8b88-8f41a604223b",
+      "name": "Get Google Docs Structure1",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst response = $input.first().json;\n\n// ==========================================\n// 1. AMBIL STRUKTUR GOOGLE DOCS\n// ==========================================\n\nconst doc = response.documentId\n  ? response\n  : response.data?.documentId\n    ? response.data\n    : response.body?.documentId\n      ? response.body\n      : response;\n\nif (!doc.documentId) {\n  throw new Error(\n    'documentId tidak ditemukan. Periksa node Get Google Docs Structure.'\n  );\n}\n\n// ==========================================\n// 2. ID FILE PNG GABUNGAN\n// ==========================================\n\nconst SIGNATURE_STAMP_FILE_ID =\n  '1ZIpckwLukgd2MJlK5cC_nytpjjYb9MHb';\n\n// ==========================================\n// 3. VALIDASI DOKUMEN APPROVAL\n// ==========================================\n\nconst approval = $('Validate Approval Token').first().json;\n\nconst approvalData = Array.isArray(approval)\n  ? approval[0]\n  : approval;\n\nconst docUrl = approvalData.docx_url;\n\nif (!docUrl) {\n  throw new Error('docx_url tidak ditemukan.');\n}\n\nconst idMatch = docUrl.match(/\\/document\\/d\\/([^/]+)/);\n\nif (!idMatch) {\n  throw new Error('Format URL Google Docs tidak valid.');\n}\n\nconst documentId = idMatch[1];\n\nif (documentId !== doc.documentId) {\n  throw new Error(\n    'Document ID approval berbeda dengan dokumen yang sedang diproses.'\n  );\n}\n\n// ==========================================\n// 4. KONFIGURASI GAMBAR\n// ==========================================\n\nconst image = {\n  placeholder: '{{signature_stamp_image}}',\n\n  uri:\n    `https://drive.google.com/uc?export=download&id=${SIGNATURE_STAMP_FILE_ID}`,\n\n  width: 120,\n  height: 50\n};\n\n// ==========================================\n// 5. TEMPAT MENYIMPAN POSISI PLACEHOLDER\n// ==========================================\n\nconst matches = [];\n\n// ==========================================\n// 6. FUNGSI MEMINDAI PARAGRAF DAN TABEL\n// ==========================================\n\nfunction scanContent(content, location = 'body') {\n\n  for (const element of content || []) {\n\n    // Baca paragraf\n    if (element.paragraph) {\n\n      const runs = [];\n\n      for (const el of element.paragraph.elements || []) {\n\n        const text = el.textRun?.content || '';\n\n        if (!text) continue;\n\n// Abaikan elemen nonteks atau elemen tanpa indeks.\n// Contoh: gambar dan paragraf kosong pada header.\nif (\n  typeof el.startIndex !== 'number' ||\n  !el.textRun\n) {\n  continue;\n}\n\n        runs.push({\n          text,\n          startIndex: el.startIndex\n        });\n      }\n\n      const fullText = runs.map(run => run.text).join('');\n\n      let searchFrom = 0;\n\n      while (true) {\n\n        const position = fullText.indexOf(\n          image.placeholder,\n          searchFrom\n        );\n\n        if (position === -1) break;\n\n        const endPosition =\n          position + image.placeholder.length;\n\n        // Konversi posisi teks ke indeks Google Docs\n        function getDocumentIndex(offset) {\n\n          let accumulated = 0;\n\n          for (const run of runs) {\n\n            const next = accumulated + run.text.length;\n\n            if (offset < next) {\n              return run.startIndex + (offset - accumulated);\n            }\n\n            accumulated = next;\n          }\n\n          throw new Error(\n            'Indeks placeholder tidak valid.'\n          );\n        }\n\n        const start = getDocumentIndex(position);\n\n        const lastCharacter =\n          getDocumentIndex(endPosition - 1);\n\n        matches.push({\n          start,\n          end: lastCharacter + 1,\n          location\n        });\n\n        searchFrom = endPosition;\n      }\n    }\n\n    // Baca tabel\n    if (element.table) {\n\n      element.table.tableRows?.forEach((row, rowIndex) => {\n\n        row.tableCells?.forEach((cell, colIndex) => {\n\n          scanContent(\n            cell.content,\n            `${location}.table.row${rowIndex}.cell${colIndex}`\n          );\n\n        });\n\n      });\n\n    }\n\n    // Baca table of contents\n    if (element.tableOfContents) {\n\n      scanContent(\n        element.tableOfContents.content,\n        `${location}.tableOfContents`\n      );\n\n    }\n  }\n}\n\n// ==========================================\n// 7. PINDAI BODY DOKUMEN\n// ==========================================\n\nscanContent(doc.body?.content, 'body');\n\n// ==========================================\n// 8. PINDAI HEADER\n// ==========================================\n\nfor (const [id, header] of Object.entries(doc.headers || {})) {\n\n  scanContent(\n    header.content,\n    `header.${id}`\n  );\n\n}\n\n// ==========================================\n// 9. PINDAI FOOTER\n// ==========================================\n\nfor (const [id, footer] of Object.entries(doc.footers || {})) {\n\n  scanContent(\n    footer.content,\n    `footer.${id}`\n  );\n\n}\n\n// ==========================================\n// 10. PINDAI GOOGLE DOCS TABS\n// ==========================================\n\nfunction scanTabs(tabs, path = 'tabs') {\n\n  for (let i = 0; i < (tabs || []).length; i++) {\n\n    const tab = tabs[i];\n\n    scanContent(\n      tab.documentTab?.body?.content,\n      `${path}[${i}].body`\n    );\n\n    scanTabs(\n      tab.childTabs,\n      `${path}[${i}].childTabs`\n    );\n\n  }\n}\n\nscanTabs(doc.tabs);\n\n// ==========================================\n// 11. VALIDASI PLACEHOLDER\n// ==========================================\n\nif (matches.length !== 1) {\n\n  throw new Error(\n    `Placeholder ${image.placeholder} ditemukan ${matches.length} kali. ` +\n    'Pastikan placeholder tersedia tepat satu kali dalam dokumen hasil copy template.'\n  );\n\n}\n\n// ==========================================\n// 12. VALIDASI RENTANG INDEKS\n// ==========================================\n\nconst match = matches[0];\n\nif (\n  !Number.isInteger(match.start) ||\n  !Number.isInteger(match.end) ||\n  match.start >= match.end\n) {\n  throw new Error(\n    'Indeks placeholder tidak valid. Periksa struktur Google Docs.'\n  );\n}\n\n// ==========================================\n// 13. BUAT REQUEST GOOGLE DOCS API\n// ==========================================\n\nconst requests = [\n\n  // Hapus teks placeholder\n  {\n    deleteContentRange: {\n      range: {\n        startIndex: match.start,\n        endIndex: match.end\n      }\n    }\n  },\n\n  // Masukkan gambar PNG gabungan\n  {\n    insertInlineImage: {\n      location: {\n        index: match.start\n      },\n\n      uri: image.uri,\n\n      objectSize: {\n        width: {\n          magnitude: image.width,\n          unit: 'PT'\n        },\n\n        height: {\n          magnitude: image.height,\n          unit: 'PT'\n        }\n      }\n    }\n  }\n\n];\n\n// ==========================================\n// 14. OUTPUT UNTUK HTTP REQUEST\n// ==========================================\n\nreturn [\n  {\n    json: {\n\n      documentId,\n\n      signature_stamp_file_id:\n        SIGNATURE_STAMP_FILE_ID,\n\n      signature_stamp_found: true,\n\n      image_width: image.width,\n      image_height: image.height,\n\n      matches: [\n        {\n          placeholder: image.placeholder,\n          start: match.start,\n          end: match.end,\n          length: match.end - match.start,\n          location: match.location\n        }\n      ],\n\n      requests\n\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -384,
+        288
+      ],
+      "id": "ba34ed59-1d47-4656-a51f-260069b986fe",
+      "name": "Prepare Signature & Stamp"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://docs.googleapis.com/v1/documents/' + $json.documentId + ':batchUpdate' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ requests: $json.requests }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -192,
+        352
+      ],
+      "id": "07676b39-46b8-4ad5-9fe8-091fd44b83dd",
+      "name": "Google Docs - Insert Signature & Stamp",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "eoltd0QIX8XucJig",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/eoltd0QIX8XucJig",
+          "cachedResultName": "02 -- Subworkflow - Customer Confirmation Filter"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -688,
+        -336
+      ],
+      "id": "9b2a8b46-eb65-4e5e-9379-90c62d4206be",
+      "name": "Call 'Subworkflow - Customer Confirmation Filter'",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1568,
+        -336
+      ],
+      "id": "a65989de-92b9-4116-ad43-fbc3db898b18",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5f1131ae-033a-458e-af83-57189e870be1",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "FILL_INVOICES",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        400,
+        -112
+      ],
+      "id": "2c7c67d2-3a8b-4e1f-948e-ff52132b6ad9",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{   'https://docs.googleapis.com/v1/documents/' +   $json.documentId +   ':batchUpdate' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleDriveOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { requests: $json.requests } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        624,
+        0
+      ],
+      "id": "f32d4a8f-e55b-40a6-8bb3-3ed282ef5b0f",
+      "name": "Google Docs - Update Table Structure",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "jTz0erdn1g645ioi",
+          "name": "Google Drive account 198"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Set Quarter Period": {
+      "main": [
+        [
+          {
+            "node": "Get AR Aging",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get AR Aging": {
+      "main": [
+        [
+          {
+            "node": "Prepare Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Customers": {
+      "main": [
+        [
+          {
+            "node": "Call 'Subworkflow - Customer Confirmation Filter'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Customers": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Generate Letter Number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Customer Recipients": {
+      "main": [
+        [
+          {
+            "node": "Get Sender Master",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sender Master": {
+      "main": [
+        [
+          {
+            "node": "Build Letter Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Letter Data": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Copy Docs Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Pending Letter": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Approval Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Approval Token": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Set Status APPROVED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Status Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Final To": {
+      "main": [
+        [
+          {
+            "node": "Get Final CC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Final CC": {
+      "main": [
+        [
+          {
+            "node": "Aggregate CC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Status APPROVED": {
+      "main": [
+        [
+          {
+            "node": "Ambil Email Finance",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Google Docs Structure1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Loop Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        [
+          {
+            "node": "Update Status Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Email Finance": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Finance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - Copy Docs Template": {
+      "main": [
+        [
+          {
+            "node": "Prepare Google Docs Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Google Docs Requests": {
+      "main": [
+        [
+          {
+            "node": "Google Docs - Fill Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs - Fill Template": {
+      "main": [
+        [
+          {
+            "node": "Get Google Docs Structure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - Export PDF": {
+      "main": [
+        [
+          {
+            "node": "Get Final To",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Check PDF Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate CC": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Check PDF Binary": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Finance": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Generate Letter Number": {
+      "main": [
+        [
+          {
+            "node": "Get Customer Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Docs Structure": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Invoice Table": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs - Update Invoice Table": {
+      "main": [
+        [
+          {
+            "node": "Save Pending Letter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Docs Structure1": {
+      "main": [
+        [
+          {
+            "node": "Prepare Signature & Stamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Signature & Stamp": {
+      "main": [
+        [
+          {
+            "node": "Google Docs - Insert Signature & Stamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs - Insert Signature & Stamp": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Export PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Subworkflow - Customer Confirmation Filter'": {
+      "main": [
+        [
+          {
+            "node": "Loop Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Quarter Period",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Google Docs - Update Invoice Table",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Docs - Update Table Structure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs - Update Table Structure": {
+      "main": [
+        [
+          {
+            "node": "Get Google Docs Structure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "1iOWNXXh7R0WkzIA",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "c46a904c-0485-476f-9ca0-b5525bec1add",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d2e5c81f36b3fb44b914d2b713f588a1feeaf33a9a6f7f2354052708e50fa870"
+  },
+  "nodeGroups": [],
+  "id": "KLotbCPX9rm8bfAb",
+  "tags": []
+}
