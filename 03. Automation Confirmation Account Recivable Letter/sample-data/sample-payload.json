@@ -1,0 +1,13 @@
+{
+  "run_id": "2026-Q3-DEMO-001",
+  "mode": "TEST",
+  "quarter": 3,
+  "year": 2026,
+  "period_end": "2026-09-30",
+  "customer_code": "CUST-001",
+  "customer_name": "Example Customer One",
+  "invoice_no": "INV-DEMO-001",
+  "outstanding_amount": 1250000,
+  "currency": "IDR",
+  "status": "PENDING_APPROVAL"
+}
